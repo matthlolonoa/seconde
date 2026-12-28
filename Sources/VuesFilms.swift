@@ -76,9 +76,11 @@ struct VueFilms: View {
                 } header: {
                     Text("Pour ton montage")
                 } footer: {
-                    Text("Chaque clip est un fichier daté (2027-01-31.mov), aussi visible dans Fichiers > Sur mon iPhone > 1 seconde > Clips.")
+                    Text("Chaque clip est un fichier daté (2027-01-31.mov), aussi visible dans Fichiers > Sur mon iPhone > 365 Secondes > Clips.")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Papier())
             .navigationTitle("Films")
         }
         .onChange(of: navigation.fermetures) { _, _ in lecture = nil }
@@ -92,13 +94,13 @@ struct VueFilms: View {
     private func ligne(nom: String, titre: String, clips: [URL]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(titre).font(.headline)
+                Text(titre).font(Style.titre(21))
                 Spacer()
-                Text("\(clips.count) s").monospacedDigit().foregroundStyle(.secondary)
+                Text("\(clips.count) s").monospacedDigit().foregroundStyle(Style.gris)
             }
             if atelier.enCours == nom {
                 ProgressView(value: atelier.progression) {
-                    Text("Assemblage… \(Int(atelier.progression * 100)) %").font(.footnote).monospacedDigit()
+                    Text("Assemblage… \(Int(atelier.progression * 100)) %").font(Style.corps(15)).monospacedDigit()
                 }
             } else if !clips.isEmpty {
                 HStack(spacing: 20) {
@@ -111,10 +113,11 @@ struct VueFilms: View {
                         .disabled(atelier.enCours != nil)
                 }
                 .buttonStyle(.borderless)
-                .font(.subheadline.weight(.semibold))
+                .font(Style.titre(18))
             }
         }
         .padding(.vertical, 4)
+        .listRowBackground(Style.blanc)
     }
 }
 
@@ -163,13 +166,15 @@ struct VueReglages: View {
                 }
                 Section {
                     Button("Restaurer clips et bilans") { importer = true }
-                    if let resultat { Text(resultat).foregroundStyle(.secondary) }
+                    if let resultat { Text(resultat).foregroundStyle(Style.gris) }
                 } header: {
                     Text("Sauvegarde")
                 } footer: {
                     Text("Reprend des clips nommés comme 2027-01-31.mov et le fichier bilan.json, sans écraser ce qui existe.")
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(Papier())
             .navigationTitle("Réglages")
             .fileImporter(isPresented: $importer, allowedContentTypes: [.movie, .json], allowsMultipleSelection: true) { r in
                 switch r {

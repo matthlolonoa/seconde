@@ -54,16 +54,15 @@ struct ChoixChanson: View {
                     if let url = c.url { Button("Ouvrir dans Spotify") { ouvrir(url) } }
                     Button("Retirer") { chanson = nil }
                 }
-                .font(.subheadline.weight(.semibold))
+                .font(Style.titre(18))
                 .foregroundStyle(Style.accent)
                 .frame(minHeight: 44)
             } else {
                 TextField("Titre, artiste ou lien Spotify", text: $texte)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                    .padding(12)
-                    .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
-                if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
+                    .champ()
+                if let message { Text(message).font(Style.corps(15)).foregroundStyle(Style.gris) }
                 ForEach(Array(resultats.enumerated()), id: \.offset) { _, c in
                     Button {
                         chanson = c
@@ -80,13 +79,13 @@ struct ChoixChanson: View {
     private func ligne(_ c: Chanson) -> some View {
         HStack(spacing: 12) {
             AsyncImage(url: c.pochette.flatMap { URL(string: $0) }) { $0.resizable().scaledToFill() } placeholder: {
-                Color.white.opacity(0.1).overlay { Image(systemName: "music.note").foregroundStyle(.secondary) }
+                Style.sable.overlay { Image(systemName: "music.note").foregroundStyle(Style.gris) }
             }
             .frame(width: 44, height: 44)
             .clipShape(RoundedRectangle(cornerRadius: 6))
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.titre).font(.subheadline.weight(.semibold)).lineLimit(1)
-                if let a = c.artiste { Text(a).font(.footnote).foregroundStyle(.secondary).lineLimit(1) }
+                Text(c.titre).font(Style.titre(18)).lineLimit(1)
+                if let a = c.artiste { Text(a).font(Style.corps(15)).foregroundStyle(Style.gris).lineLimit(1) }
             }
             Spacer(minLength: 0)
         }

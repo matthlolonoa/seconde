@@ -133,7 +133,7 @@ struct VueChoix: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            Text("Choisis ta seconde").font(.headline)
+            Text("Choisis ta seconde").font(Style.titre(25))
             VueLecteur(player: lecteur.player)
                 .aspectRatio(9.0 / 16.0, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 20))
@@ -155,7 +155,7 @@ struct VueChoix: View {
                 Button(texteRetour) { retour() }
                     .buttonStyle(BoutonSecondaire())
                 Button { garder() } label: {
-                    if enCours { ProgressView().tint(.black) } else { Text("Garder") }
+                    if enCours { ProgressView().tint(Style.blanc) } else { Text("Garder") }
                 }
                 .buttonStyle(BoutonPrincipal())
                 .disabled(lecteur.duree < 1)

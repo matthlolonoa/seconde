@@ -5,68 +5,81 @@ import UniformTypeIdentifiers
 
 struct JourChoisi: Identifiable { let id: String }
 
+/// Ce que montrent les cases du calendrier.
+enum Affichage: String, CaseIterable, Identifiable {
+    case etiquettes, humeur, videos
+    var id: String { rawValue }
+    var nom: String {
+        switch self {
+        case .etiquettes: return "Étiquettes"
+        case .humeur: return "Humeur"
+        case .videos: return "Vidéos"
+        }
+    }
+    static func de(_ v: String) -> Affichage { Affichage(rawValue: v) ?? .etiquettes }
+}
+
 struct VueAnnee: View {
     @EnvironmentObject private var biblio: Bibliotheque
     @EnvironmentObject private var navigation: Navigation
-    @EnvironmentObject private var carnet: Carnet
-    @AppStorage("calendrier") private var affichage = "illustrations"
+    @AppStorage("calendrier") private var affichage = Affichage.etiquettes.rawValue
     @State private var choisi: JourChoisi?
 
     var body: some View {
-        NavigationStack {
-            ScrollViewReader { defilement in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 28) {
-                        entete
-                        Picker("Calendrier", selection: $affichage) {
-                            Text("Illustrations").tag("illustrations")
-                            Text("Vidéos").tag("videos")
-                        }
-                        .pickerStyle(.segmented)
-                        ForEach(biblio.moisAffiches) { mois in
-                            GrilleMois(mois: mois) { choisi = JourChoisi(id: $0) }.id(mois.id)
-                        }
+        ScrollViewReader { defilement in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    HStack(alignment: .lastTextBaseline, spacing: 10) {
+                        TitreCartoon(texte: "\(biblio.clipsDeLAnnee.count)", taille: 62)
+                        Text("secondes sur 365").font(Style.titre(23))
                     }
-                    .padding()
-                }
-                .toolbar {
-                    Button("Ce mois-ci") {
+                    .accessibilityElement(children: .combine)
+                    Promenade(avancement: avancement)
+                    if Jour.aujourdhui < "\(Projet.annee)-01-01" {
+                        Text("L'année commence le 1er janvier. D'ici là, tes prises servent d'essai.")
+                            .font(Style.corps(16))
+                    }
+                    filtre
+                    Button("Aller à aujourd'hui") {
                         withAnimation { defilement.scrollTo(String(Jour.aujourdhui.prefix(7)), anchor: .top) }
                     }
+                    .font(Style.titre(18)).foregroundStyle(Style.accent).frame(minHeight: 44)
+                    ForEach(biblio.moisAffiches) { mois in
+                        GrilleMois(mois: mois) { choisi = JourChoisi(id: $0) }.id(mois.id)
+                    }
                 }
+                .padding(20)
             }
-            .navigationTitle(String(Projet.annee))
         }
+        .background(Papier())
         .onChange(of: navigation.fermetures) { _, _ in choisi = nil }
         .sheet(item: $choisi) { VueJour(jour: $0.id) }
     }
 
-    private var entete: some View {
-        let aujourdhui = Jour.aujourdhui
-        let filme = biblio.jours.contains(aujourdhui)
-        let nombre = biblio.clipsDeLAnnee.count
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("\(nombre)").font(.system(size: 64, weight: .bold)).monospacedDigit()
-                Text("sur 365 secondes").foregroundStyle(.secondary)
-            }
-            Text(statut(aujourdhui, filme: filme)).font(.subheadline).foregroundStyle(.secondary)
-            Button(filme ? "Refaire la seconde du jour" : "Filmer ma seconde") { navigation.camera = true }
-                .buttonStyle(BoutonPrincipal(discret: filme))
-            Button(carnet.joursFaits.contains(aujourdhui) ? "Modifier mon bilan" : "Faire mon bilan") {
-                navigation.bilan = JourChoisi(id: aujourdhui)
-            }
-            .buttonStyle(BoutonSecondaire())
-        }
+    /// Part de l'année écoulée, aujourd'hui compris.
+    private var avancement: Double {
+        let jours = Mois.duProjet.flatMap(\.jours)
+        return Double(jours.filter { $0 <= Jour.aujourdhui }.count) / Double(jours.count)
     }
 
-    private func statut(_ aujourdhui: String, filme: Bool) -> String {
-        if aujourdhui < "\(Projet.annee)-01-01" {
-            return "L'année commence le 1er janvier. D'ici là, tes prises servent d'essai."
+    private var filtre: some View {
+        HStack(spacing: 0) {
+            ForEach(Affichage.allCases) { a in
+                let actif = Affichage.de(affichage) == a
+                Button { affichage = a.rawValue } label: {
+                    Text(a.nom).font(Style.titre(19))
+                        .foregroundStyle(actif ? Style.blanc : Style.encre)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(actif ? Style.encre : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(actif ? .isSelected : [])
+            }
         }
-        let manques = Mois.duProjet.flatMap(\.jours).filter { $0 < aujourdhui && !biblio.jours.contains($0) }.count
-        let debut = filme ? "La seconde du jour est en boîte." : "Ta seconde du jour reste à filmer."
-        return manques == 0 ? debut : "\(debut) \(manques) \(manques == 1 ? "jour" : "jours") à rattraper."
+        .padding(4)
+        .background(Style.blanc, in: RoundedRectangle(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).stroke(Style.encre, lineWidth: 3.5) }
     }
 }
 
@@ -76,16 +89,23 @@ struct GrilleMois: View {
     @EnvironmentObject private var biblio: Bibliotheque
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(mois.nom.capitalized).font(.title3.weight(.semibold))
-                if mois.annee != Projet.annee { Text("essais").foregroundStyle(.secondary) }
+        VStack(alignment: .leading, spacing: 9) {
+            if mois.annee == Projet.annee && mois.mois == 1 {
+                TitreCartoon(texte: String(Projet.annee), taille: 46, couleur: Style.moutarde)
+            }
+            HStack(alignment: .firstTextBaseline) {
+                Text(mois.nom.capitalized).font(Style.titre(27))
+                if mois.annee != Projet.annee { Text("essais").font(Style.corps(16)) }
                 Spacer()
-                Text("\(biblio.clips(mois).count)/\(mois.nombreDeJours)")
-                    .font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+                Text("\(biblio.clips(mois).count)/\(mois.nombreDeJours)").font(Style.titre(19))
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 5), count: 7), spacing: 5) {
-                ForEach(0..<mois.decalage, id: \.self) { _ in Color.clear.aspectRatio(0.8, contentMode: .fit) }
+                ForEach(Array(["L", "M", "M", "J", "V", "S", "D"].enumerated()), id: \.offset) { _, l in
+                    Text(l).font(Style.corps(15)).accessibilityHidden(true)
+                }
+                ForEach(0..<mois.decalage, id: \.self) { i in
+                    Color.clear.aspectRatio(0.8, contentMode: .fit).id("vide-\(i)")
+                }
                 ForEach(mois.jours, id: \.self) { jour in
                     CaseJour(jour: jour, filme: biblio.jours.contains(jour)) { toucher(jour) }
                 }
@@ -100,46 +120,65 @@ struct CaseJour: View {
     let action: () -> Void
     @EnvironmentObject private var biblio: Bibliotheque
     @EnvironmentObject private var carnet: Carnet
-    @AppStorage("calendrier") private var affichage = "illustrations"
+    @AppStorage("calendrier") private var affichage = Affichage.etiquettes.rawValue
     @State private var image: UIImage?
 
+    /// Dessin de la case, s'il y en a un pour ce jour.
+    private var dessin: String? {
+        let b = carnet.bilan(jour)
+        switch Affichage.de(affichage) {
+        case .etiquettes: return TypeJournee.de(b.etiquettes.first).map { "cellule-\($0.rawValue)" }
+        case .humeur: return b.note.map { "visage-\(max(1, min(10, $0)))" }
+        case .videos: return nil
+        }
+    }
+
+    private var resume: String {
+        let b = carnet.bilan(jour)
+        var t = [Jour.texte(jour)]
+        if let e = b.etiquettes.first { t.append(e) }
+        if let n = b.note { t.append("\(n) sur 10") }
+        t.append(filme ? "filmé" : "pas filmé")
+        return t.joined(separator: ", ")
+    }
+
     var body: some View {
-        let aujourdhui = Jour.aujourdhui
-        let illustre = affichage == "illustrations"
-        let type = TypeJournee.de(carnet.bilan(jour).etiquettes.first)
-        let numero = Int(jour.suffix(2)) ?? 0
+        let futur = jour > Jour.aujourdhui
+        let videos = Affichage.de(affichage) == .videos
         Button(action: action) {
-            Color.white.opacity(jour > aujourdhui ? 0.05 : 0.12)
+            Style.encre.opacity(futur ? 0.03 : 0.1)
                 .aspectRatio(0.8, contentMode: .fit)
                 .overlay {
-                    if illustre, let type {
-                        Illustration(type: type)
-                    } else if !illustre, filme, let image {
-                        Image(uiImage: image).resizable().scaledToFill().overlay(Color.black.opacity(0.25))
+                    if videos {
+                        if filme, let image { Image(uiImage: image).resizable().scaledToFill() }
+                    } else if let dessin {
+                        Dessin(nom: dessin).scaledToFill()
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    Text("\(numero)")
-                        .font(.caption.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(.white.opacity(jour > aujourdhui ? 0.35 : 1))
-                        .padding(5)
+                    Text("\(Int(jour.suffix(2)) ?? 0)").font(Style.affiche(12))
+                        .foregroundStyle(Style.encre.opacity(futur ? 0.5 : 1))
+                        .padding(.horizontal, 4).padding(.top, 3)
+                        .frame(minWidth: 18)
+                        .background(futur ? Color.clear : Style.blanc,
+                                    in: UnevenRoundedRectangle(bottomTrailingRadius: 6))
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if illustre && filme {
-                        Image(systemName: "play.fill").font(.system(size: 8)).foregroundStyle(.white)
-                            .padding(4).background(.black.opacity(0.55), in: Circle()).padding(3)
+                    if filme && !videos {
+                        Image(systemName: "play.fill").font(.system(size: 7)).foregroundStyle(Style.blanc)
+                            .padding(4).background(Style.encre, in: Circle()).padding(3)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .clipShape(RoundedRectangle(cornerRadius: 9))
                 .overlay {
-                    if jour == aujourdhui {
-                        RoundedRectangle(cornerRadius: 7).stroke(Style.accent, lineWidth: 2)
-                    }
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(jour == Jour.aujourdhui ? Style.accent : Style.encre.opacity(futur ? 0.25 : 1),
+                                lineWidth: jour == Jour.aujourdhui ? 4 : futur ? 1.5 : 2.5)
                 }
         }
         .buttonStyle(.plain)
-        .disabled(jour > aujourdhui)
-        .accessibilityLabel("\(Jour.texte(jour)), \(type.map { $0.rawValue + ", " } ?? "")\(filme ? "filmé" : "pas filmé")")
+        .disabled(futur)
+        .accessibilityLabel(resume)
         .task(id: "\(filme)-\(biblio.revisions[jour] ?? 0)") { image = filme ? await biblio.vignette(jour) : nil }
     }
 }
@@ -200,23 +239,29 @@ struct VueJour: View {
                     }
                 } else {
                     Spacer()
+                    Dessin(nom: "humeur-6").scaledToFit().frame(maxHeight: 210)
                     Text(jour == Jour.aujourdhui ? "Rien de filmé pour l'instant." : "Pas de seconde ce jour-là.")
-                        .font(.title3.weight(.semibold))
+                        .font(Style.titre(23))
                     Text("Tu peux en choisir une dans une vidéo de ta galerie.")
-                        .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .foregroundStyle(Style.gris).multilineTextAlignment(.center)
                     Spacer()
+                }
+                if jour == Jour.aujourdhui {
+                    Button(biblio.jours.contains(jour) ? "Refilmer ma seconde" : "Filmer ma seconde") { navigation.ouvrirCamera() }
+                        .buttonStyle(BoutonPrincipal())
                 }
                 Button(carnet.joursFaits.contains(jour) ? "Voir le bilan" : "Faire le bilan") { bilan = true }
                     .buttonStyle(BoutonSecondaire())
-                if let erreur { Text(erreur).font(.footnote).foregroundStyle(Style.accent) }
+                if let erreur { Text(erreur).font(Style.corps(15)).foregroundStyle(Style.accent) }
                 PhotosPicker(selection: $selection, matching: .videos, preferredItemEncoding: .current) {
-                    if chargement { ProgressView().tint(.black) }
+                    if chargement { ProgressView().tint(Style.encre) }
                     else { Text(biblio.jours.contains(jour) ? "Remplacer par une vidéo" : "Importer une vidéo") }
                 }
-                .buttonStyle(BoutonPrincipal())
+                .buttonStyle(BoutonPrincipal(discret: jour == Jour.aujourdhui))
                 .disabled(chargement)
             }
             .padding()
+            .background(Papier())
             .navigationTitle(Jour.texte(jour))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Fermer") { fermer() } }

@@ -17,7 +17,7 @@ struct VueBilan: View {
                     bloc("Ma journée") {
                         ChoixType(choisies: $brouillon.etiquettes)
                         Text("Une ou deux. La première donne le dessin du calendrier.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                            .font(Style.corps(15)).foregroundStyle(Style.gris)
                     }
                     if plus {
                         bloc("Avec qui ?") {
@@ -26,8 +26,7 @@ struct VueBilan: View {
                         bloc("Un petit mot") {
                             TextField("Si tu en as envie…", text: $brouillon.mot, axis: .vertical)
                                 .lineLimit(3...10)
-                                .padding(12)
-                                .background(Color.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+                                .champ()
                         }
                         bloc("La chanson du jour") { ChoixChanson(chanson: $brouillon.chanson) }
                     } else {
@@ -38,6 +37,7 @@ struct VueBilan: View {
                 }
                 .padding()
             }
+            .background(Papier())
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom) {
                 Button("Enregistrer") {
@@ -47,7 +47,7 @@ struct VueBilan: View {
                 }
                 .buttonStyle(BoutonPrincipal())
                 .padding()
-                .background(.bar)
+                .background(Style.sable.ignoresSafeArea())
             }
             .navigationTitle(Jour.texte(jour))
             .navigationBarTitleDisplayMode(.inline)
@@ -81,7 +81,7 @@ struct VueBilan: View {
 
     private func bloc<C: View>(_ titre: String, @ViewBuilder _ contenu: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(titre).font(.headline)
+            Text(titre).font(Style.titre(21))
             contenu()
         }
     }
@@ -90,13 +90,18 @@ struct VueBilan: View {
     private var note: some View {
         bloc("Ta journée, de 1 à 10") {
             if let n = brouillon.note, !echelleOuverte {
+                HStack {
+                    Spacer()
+                    Dessin(nom: "humeur-\(max(1, min(10, n)))").scaledToFit().frame(height: 190)
+                    Spacer()
+                }
                 barreau(n)
                 Button("Changer la note") { withAnimation { echelleOuverte = true } }
-                    .font(.subheadline.weight(.semibold))
+                    .font(Style.titre(18))
                     .foregroundStyle(Style.accent)
                     .frame(minHeight: 44)
             } else {
-                VStack(spacing: 4) {
+                VStack(spacing: 6) {
                     ForEach((1...10).reversed(), id: \.self) { barreau($0) }
                 }
             }
@@ -115,22 +120,24 @@ struct VueBilan: View {
             }
         } label: {
             HStack(spacing: 12) {
-                Text("\(n)").font(.headline).monospacedDigit()
-                    .foregroundStyle(choisi || n >= 6 ? Color.black : Color.white)
-                    .frame(width: 44)
-                    .frame(minHeight: 48, maxHeight: .infinity)
-                    .background(Style.accent.opacity(choisi ? 1 : 0.19 + 0.09 * Double(n - 1)))
+                Text("\(n)").font(Style.affiche(20))
+                    .foregroundStyle(Style.encre)
+                    .frame(width: 40)
+                    .frame(minHeight: 54, maxHeight: .infinity)
+                    .background(Style.note(n))
+                    .overlay(alignment: .trailing) { Rectangle().fill(Style.encre).frame(width: 2.5) }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(repere?.titre ?? "").font(.subheadline.weight(.semibold))
-                    Text(repere?.exemple ?? "").font(.footnote).foregroundStyle(.secondary)
+                    Text(repere?.titre ?? "").font(Style.titre(18))
+                    Text(repere?.exemple ?? "").font(Style.corps(15)).foregroundStyle(Style.gris)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(.vertical, 7)
                 Spacer(minLength: 0)
             }
             .fixedSize(horizontal: false, vertical: true)
-            .background(Color.white.opacity(choisi ? 0.16 : 0.06))
+            .background(choisi ? Style.abricot : Style.blanc)
             .clipShape(RoundedRectangle(cornerRadius: 10))
+            .overlay { RoundedRectangle(cornerRadius: 10).stroke(Style.encre, lineWidth: choisi ? 3.5 : 2.5) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -155,7 +162,7 @@ struct VueBilan: View {
         if !infos.isEmpty {
             bloc("Rempli tout seul") {
                 ForEach(infos, id: \.0) { i in
-                    Label(i.1, systemImage: i.0).font(.subheadline).foregroundStyle(.secondary)
+                    Label(i.1, systemImage: i.0).font(Style.corps(16)).foregroundStyle(Style.gris)
                 }
             }
         }
@@ -185,9 +192,8 @@ struct Etiquettes: View {
                 TextField(ajout, text: $nouvelle).submitLabel(.done).onSubmit(ajouter)
                 if !nouvelle.isEmpty { Button("Ajouter", action: ajouter).fontWeight(.semibold) }
             }
-            .font(.subheadline)
-            .padding(12)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+            .font(Style.corps(16))
+            .champ()
         }
     }
 
@@ -206,11 +212,12 @@ struct Pastille: ButtonStyle {
     let large: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.subheadline.weight(.semibold))
+            .font(Style.titre(18))
             .padding(.horizontal, large ? 0 : 14)
             .frame(maxWidth: large ? .infinity : nil, minHeight: 44)
-            .foregroundStyle(choisie ? Color.black : Color.white)
-            .background(choisie ? Style.accent : Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(choisie ? Style.blanc : Style.encre)
+            .background(choisie ? Style.accent : Style.blanc, in: RoundedRectangle(cornerRadius: 12))
+            .overlay { RoundedRectangle(cornerRadius: 12).stroke(Style.encre, lineWidth: 2.5) }
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

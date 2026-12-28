@@ -112,7 +112,7 @@ final class Bibliotheque: ObservableObject {
     func copierDansGalerie(_ fichier: URL, date: Date?) async -> Bool {
         let statut = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard statut == .authorized || statut == .limited else {
-            signaler("Enregistré dans l'appli, mais pas dans la galerie : autorise l'accès dans Réglages > Apps > 1 seconde > Photos.")
+            signaler("Enregistré dans l'appli, mais pas dans la galerie : autorise l'accès dans Réglages > Apps > 365 Secondes > Photos.")
             return false
         }
         do {

@@ -46,10 +46,10 @@ enum Rappels {
             let minute = tirages[cle] ?? Int.random(in: Projet.debutFenetre...Projet.finFenetre)
             tirages[cle] = minute
 
-            ajouter(id: ids[0], titre: "C'est le moment !",
+            ajouter(id: ids[0], titre: "Phopho te filme !",
                     texte: "Filme ta seconde du jour, là, maintenant.",
                     cle: cle, minute: minute, apres: maintenant)
-            ajouter(id: ids[1], titre: "Ta seconde t'attend",
+            ajouter(id: ids[1], titre: "Phopho t'attend",
                     texte: "Il te reste la soirée pour ne pas laisser de trou.",
                     cle: cle, minute: minute + Projet.delaiRappel, apres: maintenant)
         }

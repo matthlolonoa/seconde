@@ -6,8 +6,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "2"
     TARGETED_DEVICE_FAMILY: "1"
 targets:
   Seconde:
@@ -16,6 +16,9 @@ targets:
     sources:
       - Sources
       - Assets.xcassets
+      - path: Ressources
+        type: folder
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.seconde365.app
@@ -23,12 +26,13 @@ targets:
     info:
       path: Info.plist
       properties:
-        CFBundleDisplayName: "1 seconde"
+        CFBundleDisplayName: "365 Secondes"
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         CFBundleDevelopmentRegion: fr
-        UILaunchScreen: {}
-        UIUserInterfaceStyle: Dark
+        UILaunchScreen:
+          UIColorName: Noir
+        UIUserInterfaceStyle: Light
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

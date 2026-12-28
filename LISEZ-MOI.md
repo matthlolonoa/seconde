@@ -1,4 +1,4 @@
-# 1 seconde : installation sur iPhone depuis Windows
+# 365 Secondes : installation sur iPhone depuis Windows
 
 Compte environ une heure la première fois. Il faut un iPhone sous iOS 17 ou plus récent, son câble et un PC.
 
@@ -47,7 +47,7 @@ Si elle expire, relance l'installation avec **le même fichier et le même ident
 ## 5. Pendant l'année
 
 - **Ouvre l'appli au moins toutes les deux semaines.** iOS limite les notifications programmées à l'avance ; l'appli en prépare 20 jours à chaque ouverture.
-- **Chaque mois, copie clips et bilans sur ton PC :** branche l'iPhone, puis iTunes > iPhone > Partage de fichiers > 1 seconde > `Clips` et `Bilan`.
+- **Chaque mois, copie clips et bilans sur ton PC :** branche l'iPhone, puis iTunes > iPhone > Partage de fichiers > 365 Secondes > `Clips` et `Bilan`.
 - **iPhone perdu ou changé :** réinstalle l'appli, puis Réglages > Restaurer clips et bilans.
 - **Chanson du jour :** cherche un titre, ou colle un lien copié dans Spotify (Partager > Copier le lien).
 - **Vie privée :** tes bilans restent sur l'iPhone et dans ses sauvegardes. Seuls partent sur Internet ta recherche de chanson (Apple ou Spotify), ta position arrondie à 10 km environ pour la météo (Open-Meteo) et ta position pour trouver la ville (Apple).

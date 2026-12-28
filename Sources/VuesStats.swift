@@ -23,19 +23,29 @@ struct VueStats: View {
         let notes = d.values.compactMap(\.note)
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: 18) {
+                    TitreCartoon(texte: "STATS", taille: 52)
                     if notes.isEmpty {
-                        Text("Tes graphiques apparaîtront ici dès ton premier bilan noté.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(dec(Double(notes.reduce(0, +)) / Double(notes.count)))
-                                .font(.system(size: 64, weight: .bold)).monospacedDigit()
-                            Text("de moyenne sur \(notes.count) \(notes.count == 1 ? "jour" : "jours")").foregroundStyle(.secondary)
+                        HStack(spacing: 14) {
+                            Dessin(nom: "humeur-6").scaledToFit().frame(height: 130)
+                            Text("Tes graphiques apparaîtront ici dès ton premier bilan noté.").font(Style.corps(17))
                         }
+                        .carte()
+                    } else {
+                        let moyenne = Double(notes.reduce(0, +)) / Double(notes.count)
+                        HStack(spacing: 14) {
+                            Dessin(nom: "humeur-\(max(1, min(10, Int(moyenne.rounded()))))").scaledToFit().frame(height: 140)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Ma note moyenne").font(Style.titre(21))
+                                TitreCartoon(texte: dec(moyenne), taille: 56, couleur: Style.note(Int(moyenne.rounded())))
+                                Text("sur \(notes.count) \(notes.count == 1 ? "jour" : "jours")").font(Style.corps(16))
+                            }
+                        }
+                        .carte()
                     }
+                    moyenneDesPas(d)
                     bloc("L'année en couleurs") { anneeEnCouleurs(d) }
-                    if !notes.isEmpty { bloc("Répartition des notes") { repartition(notes) } }
+                    if !notes.isEmpty { bloc("Mes journées, de 1 à 10") { repartition(notes) } }
                     pasParMois(d)
                     classement("Note selon la journée", moyennes(d) { $0.etiquettes })
                     classement("Note selon les personnes", moyennes(d) { $0.avec })
@@ -45,7 +55,8 @@ struct VueStats: View {
                 }
                 .padding()
             }
-            .navigationTitle("Stats")
+            .background(Papier())
+            .toolbar(.hidden, for: .navigationBar)
         }
     }
 
@@ -67,7 +78,7 @@ struct VueStats: View {
                 }
             }
             .frame(height: 170)
-            .accessibilityLabel("Note de chaque jour de l'année, plus la couleur est vive, meilleure est la journée")
+            .accessibilityLabel("Note de chaque jour de l'année, du rouge pour les pires au bleu pour les meilleures")
             HStack(spacing: 3) {
                 Text("1")
                 ForEach(1...10, id: \.self) { n in
@@ -75,19 +86,37 @@ struct VueStats: View {
                 }
                 Text("10")
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.caption).foregroundStyle(Style.gris)
         }
     }
 
     private func couleur(_ note: Int?) -> Color {
-        guard let note else { return .white.opacity(0.06) }
-        return Style.accent.opacity(0.19 + 0.09 * Double(note - 1))
+        note.map { Style.note($0) } ?? Style.encre.opacity(0.08)
+    }
+
+    /// Moyenne depuis le 1er janvier. Aujourd'hui n'est pas fini, il ne compte pas encore.
+    @ViewBuilder private func moyenneDesPas(_ d: [String: Bilan]) -> some View {
+        let pas = d.filter { $0.key < Jour.aujourdhui }.compactMap { $0.value.pas }.filter { $0 > 0 }
+        if !pas.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Mes pas par jour").font(Style.titre(21))
+                TitreCartoon(texte: entier(pas.reduce(0, +) / pas.count), taille: 54, couleur: Style.moutarde)
+                Text("en moyenne depuis le début, \(entier(pas.reduce(0, +))) pas en tout").font(Style.corps(16))
+            }
+            .carte(Style.abricot)
+        }
+    }
+
+    private func entier(_ n: Int) -> String {
+        // Espace simple : l'espace fine n'existe pas dans la police d'affiche.
+        n.formatted(.number.locale(Locale(identifier: "fr_FR")))
+            .replacingOccurrences(of: "\u{202F}", with: " ").replacingOccurrences(of: "\u{00A0}", with: " ")
     }
 
     private func repartition(_ notes: [Int]) -> some View {
         Chart(1...10, id: \.self) { n in
             BarMark(x: .value("Note", "\(n)"), y: .value("Jours", notes.filter { $0 == n }.count))
-                .foregroundStyle(Style.accent)
+                .foregroundStyle(Style.note(n))
         }
         .chartXScale(domain: (1...10).map { "\($0)" })
         .frame(height: 150)
@@ -131,11 +160,11 @@ struct VueStats: View {
                     VStack(alignment: .leading, spacing: 5) {
                         HStack {
                             Text(v.id)
-                            Text("\(v.jours) jours").foregroundStyle(.secondary)
+                            Text("\(v.jours) jours").foregroundStyle(Style.gris)
                             Spacer()
                             Text(dec(v.valeur)).fontWeight(.semibold).monospacedDigit()
                         }
-                        .font(.subheadline)
+                        .font(Style.corps(16))
                         ProgressView(value: v.valeur, total: 10)
                     }
                 }
@@ -167,11 +196,11 @@ struct VueStats: View {
             bloc("Records") {
                 ForEach(lignes, id: \.0) { l in
                     HStack(alignment: .firstTextBaseline) {
-                        Text(l.0).foregroundStyle(.secondary)
+                        Text(l.0).foregroundStyle(Style.gris)
                         Spacer()
                         Text(l.1).multilineTextAlignment(.trailing)
                     }
-                    .font(.subheadline)
+                    .font(Style.corps(16))
                 }
             }
         }
@@ -196,9 +225,10 @@ struct VueStats: View {
 
     private func bloc<C: View>(_ titre: String, @ViewBuilder _ contenu: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(titre).font(.headline)
+            Text(titre).font(Style.titre(21))
             contenu()
         }
+        .carte()
     }
 
     private func dec(_ v: Double) -> String { String(format: "%.1f", locale: Locale(identifier: "fr_FR"), v) }
