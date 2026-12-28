@@ -1,0 +1,28 @@
+# Solution de secours si GitHub n'a pas de Mac disponible.
+workflows:
+  seconde:
+    name: Fabriquer l'appli
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: latest
+    scripts:
+      - name: Preparer le projet
+        script: |
+          which xcodegen || brew install xcodegen
+          xcodegen generate
+      - name: Compiler
+        script: |
+          set -o pipefail
+          xcodebuild -project Seconde.xcodeproj -scheme Seconde -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tee build.log
+      - name: Creer le fichier IPA
+        script: |
+          mkdir Payload
+          cp -R build/Build/Products/Release-iphoneos/Seconde.app Payload/
+          zip -qry Seconde.ipa Payload
+    artifacts:
+      - Seconde.ipa
+      - build.log
