@@ -48,8 +48,8 @@ enum Affichage: String, CaseIterable, Identifiable {
         case .videos, .musique: return nil
         case .humeur: return b.note.map { "cellule-humeur-\(max(1, min(10, $0)))" }
         case .journee: return TypeJournee.de(b.etiquettes.first).map { "cellule-\($0.rawValue)" }
-        case .sport: return b.sport == true ? "cellule-sport" : nil
-        case .alcool: return b.alcool == true ? "cellule-alcool" : nil
+        case .sport: return b.sport.map { $0 ? "cellule-sport" : "cellule-sans-sport" }
+        case .alcool: return b.alcool.map { $0 ? "cellule-alcool" : "cellule-sans-alcool" }
         }
     }
 }
@@ -184,12 +184,8 @@ struct GrilleMois: View {
         case .humeur: return "\(nombre { $0.note != nil })/\(mois.nombreDeJours)"
         case .journee: return "\(nombre { !$0.etiquettes.isEmpty })/\(mois.nombreDeJours)"
         case .musique: return "\(nombre { $0.chanson != nil })/\(mois.nombreDeJours)"
-        case .sport:
-            let n = nombre { $0.sport == true }
-            return n > 1 ? "\(n) séances" : "\(n) séance"
-        case .alcool:
-            let n = nombre { $0.alcool == true }
-            return n > 1 ? "\(n) jours" : "\(n) jour"
+        case .sport: return "\(nombre { $0.sport == true }) avec, \(nombre { $0.sport == false }) sans"
+        case .alcool: return "\(nombre { $0.alcool == true }) avec, \(nombre { $0.alcool == false }) sans"
         }
     }
 
@@ -230,8 +226,8 @@ struct CaseJour: View {
         var t = [Jour.texte(jour)]
         if let e = b.etiquettes.first { t.append(e) }
         if let n = b.note { t.append("\(n) sur 10") }
-        if b.sport == true { t.append("sport") }
-        if b.alcool == true { t.append("alcool") }
+        if let s = b.sport { t.append(s ? "sport" : "sans sport") }
+        if let a = b.alcool { t.append(a ? "alcool" : "sans alcool") }
         t.append(filme ? "filmé" : "pas filmé")
         return t.joined(separator: ", ")
     }

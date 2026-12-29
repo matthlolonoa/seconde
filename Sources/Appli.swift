@@ -122,9 +122,11 @@ struct AppliSeconde: App {
                 _ = await Rappels.demanderAutorisation()
                 Rappels.programmer(filmes: biblio.jours)
                 await carnet.completerPas()
-                await Matchs.partages.actualiser()
                 pret = true
+                await rafraichir()
             }
+            // Une seconde ajoutée, remplacée ou supprimée : les films suivent.
+            .onChange(of: biblio.revisions) { _, _ in Atelier.partage.tenirAJour() }
             .onChange(of: phase) { _, p in
                 guard p == .active else { return }
                 biblio.relire()
@@ -132,11 +134,17 @@ struct AppliSeconde: App {
                 if pret {
                     Task {
                         await carnet.completerPas()
-                        await Matchs.partages.actualiser()
+                        await rafraichir()
                     }
                 }
             }
         }
+    }
+
+    private func rafraichir() async {
+        Atelier.partage.tenirAJour()
+        await carnet.completerLieu()
+        await Matchs.partages.actualiser()
     }
 }
 

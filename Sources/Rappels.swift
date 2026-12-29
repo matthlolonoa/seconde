@@ -70,8 +70,8 @@ enum Rappels {
         let c = cal.dateComponents([.year, .month], from: maintenant)
         if let a = c.year, let m = c.month, a == Projet.annee {
             let premier = m == 12 ? Jour.cle(a + 1, 1, 1) : Jour.cle(a, m + 1, 1)
-            ajouter(id: "mois-\(premier)", titre: "Le mini-film du mois est prêt à monter",
-                    texte: "Assemble tes secondes du mois de \(Mois.noms[m - 1]).",
+            ajouter(id: "mois-\(premier)", titre: "Le film du mois est prêt",
+                    texte: "Regarde tes secondes du mois de \(Mois.noms[m - 1]).",
                     cle: premier, minute: 10 * 60, apres: maintenant)
         }
     }

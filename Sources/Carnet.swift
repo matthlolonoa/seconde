@@ -33,6 +33,7 @@ struct Bilan: Codable, Equatable {
     var etages: Int?
     var ville: String?
     var temperature: Double?
+    var temperatureMin: Double?
     var meteo: String?
     var minuteNotif: Int?
     var minutePrise: Int?
@@ -127,16 +128,22 @@ final class Carnet: ObservableObject {
         }
     }
 
-    /// Ville et météo du jour. Sans réseau ou sans autorisation, on passe.
+    /// Ville et météo du jour, relues au plus une fois par demi-heure. Sans réseau ou sans autorisation, on passe.
     func completerLieu() async {
         let jour = Jour.aujourdhui
-        guard bilan(jour).ville == nil || bilan(jour).meteo == nil,
-              let position = await localisation.position() else { return }
-        if let lieu = try? await CLGeocoder().reverseGeocodeLocation(position).first {
+        let b = bilan(jour)
+        if let lu = TempsQuIlFait.partage.luA, Date().timeIntervalSince(lu) < 1800, b.ville != nil, b.meteo != nil { return }
+        guard let position = await localisation.position() else { return }
+        if b.ville == nil, let lieu = try? await CLGeocoder().reverseGeocodeLocation(position).first {
             modifier(jour) { $0.ville = lieu.locality ?? lieu.administrativeArea ?? $0.ville }
         }
         if let m = await Meteo.duJour(position.coordinate) {
-            modifier(jour) { $0.temperature = m.temperature; $0.meteo = m.texte }
+            modifier(jour) {
+                $0.temperature = m.maximum
+                $0.temperatureMin = m.minimum
+                $0.meteo = m.journee.nom
+            }
+            TempsQuIlFait.partage.noter(m.maintenant)
         }
     }
 
@@ -175,13 +182,14 @@ final class Carnet: ObservableObject {
         }
         func heure(_ m: Int?) -> String? { m.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) } }
         func ouiNon(_ v: Bool?) -> String? { v.map { $0 ? "oui" : "non" } }
-        var lignes = ["Date;Note;Étiquettes;Sport;Alcool;Mot;Chanson;Artiste;Spotify;Pas;Mètres;Étages;Ville;Température;Météo;Notification;Prise"]
+        var lignes = ["Date;Note;Étiquettes;Sport;Alcool;Mot;Chanson;Artiste;Spotify;Pas;Mètres;Étages;Ville;Température max;Température min;Météo;Notification;Prise"]
         for (jour, b) in bilans.sorted(by: { $0.key < $1.key }) {
             let champs: [String] = [
                 jour, c(b.note), c(b.etiquettes.joined(separator: ", ")), c(ouiNon(b.sport)), c(ouiNon(b.alcool)),
                 c(b.mot), c(b.chanson?.titre), c(b.chanson?.artiste), c(b.chanson?.spotify),
                 c(b.pas), c(b.metres.map { Int($0) }), c(b.etages), c(b.ville),
-                c(b.temperature.map { Int($0.rounded()) }), c(b.meteo), c(heure(b.minuteNotif)), c(heure(b.minutePrise))
+                c(b.temperature.map { Int($0.rounded()) }),
+                c(b.temperatureMin.map { Int($0.rounded()) }), c(b.meteo), c(heure(b.minuteNotif)), c(heure(b.minutePrise))
             ]
             lignes.append(champs.joined(separator: ";"))
         }
@@ -250,21 +258,27 @@ final class Localisation: NSObject, CLLocationManagerDelegate {
 }
 
 enum Meteo {
+    struct Releve { let maximum: Double, minimum: Double?, journee: Ciel, maintenant: Ciel }
+
     private struct Reponse: Decodable {
         struct Jour: Decodable {
             let temperature_2m_max: [Double?]
+            let temperature_2m_min: [Double?]?
             let weather_code: [Int?]
         }
+        struct Maintenant: Decodable { let weather_code: Int? }
         let daily: Jour
+        let current: Maintenant?
     }
 
     /// Open-Meteo, gratuit et sans compte. La position est arrondie à environ 10 km avant l'envoi.
-    static func duJour(_ c: CLLocationCoordinate2D) async -> (temperature: Double, texte: String)? {
+    static func duJour(_ c: CLLocationCoordinate2D) async -> Releve? {
         var u = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
         u?.queryItems = [
             URLQueryItem(name: "latitude", value: String(format: "%.1f", c.latitude)),
             URLQueryItem(name: "longitude", value: String(format: "%.1f", c.longitude)),
-            URLQueryItem(name: "daily", value: "temperature_2m_max,weather_code"),
+            URLQueryItem(name: "current", value: "weather_code"),
+            URLQueryItem(name: "daily", value: "temperature_2m_max,temperature_2m_min,weather_code"),
             URLQueryItem(name: "timezone", value: "auto"),
             URLQueryItem(name: "forecast_days", value: "1")
         ]
@@ -273,17 +287,7 @@ enum Meteo {
               let r = try? JSONDecoder().decode(Reponse.self, from: donnees),
               let t = r.daily.temperature_2m_max.first ?? nil,
               let code = r.daily.weather_code.first ?? nil else { return nil }
-        return (t, texte(code))
-    }
-
-    private static func texte(_ code: Int) -> String {
-        switch code {
-        case 0, 1: return "Soleil"
-        case 2, 3: return "Nuages"
-        case 45, 48: return "Brouillard"
-        case 71...77, 85, 86: return "Neige"
-        case 95...99: return "Orage"
-        default: return "Pluie"
-        }
+        return Releve(maximum: t, minimum: r.daily.temperature_2m_min?.first ?? nil,
+                      journee: Ciel(code: code), maintenant: Ciel(code: r.current?.weather_code ?? code))
     }
 }

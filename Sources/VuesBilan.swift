@@ -176,14 +176,13 @@ struct VueBilan: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
                 Sous("Un petit mot", 22)
-                TextField("Si tu en as envie…", text: $brouillon.mot, axis: .vertical)
+                TextField("Raconte ta journée", text: $brouillon.mot, axis: .vertical)
                     .font(Style.corps(17))
                     .lineLimit(7...16)
                     .carte()
                     .padding(.bottom, 12)
                 Sous("La chanson du jour", 22)
                 ChoixChanson(chanson: $brouillon.chanson).carte()
-                Text("Tout est facultatif sur cette page.").font(Style.corps(15)).padding(.top, 4)
                 automatique
             }
             .padding(.horizontal, 20)

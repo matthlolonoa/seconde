@@ -3,40 +3,125 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Fabrique un film à la fois et publie son avancement.
+/// Garde les films à jour tout seul : un par mois, puis celui de l'année, collé à partir des mois.
 @MainActor
 final class Atelier: ObservableObject {
-    @Published var enCours: String?
-    @Published var progression = 0.0
-    @Published var erreur: String?
-    @Published var versions = 0   // force l'affichage à relire le dossier Films
+    static let partage = Atelier()
+
+    @Published private(set) var enCours: String?
+    @Published private(set) var progression = 0.0
+    /// Dernière mise à jour ratée, souvent parce que l'appli a été quittée. On réessaie à la prochaine ouverture.
+    @Published private(set) var interrompu = false
+    private var tache: Task<Void, Never>?
+    private var aRefaire = false
+    private var fond = UIBackgroundTaskIdentifier.invalid
+
+    static let annee = "\(Projet.annee) - annee complete"
+    static func nom(_ mois: Mois) -> String { "\(mois.id) - \(mois.nom)" }
 
     func url(_ nom: String) -> URL { Bibliotheque.partagee.dossierFilms.appendingPathComponent("\(nom).mov") }
     func existe(_ nom: String) -> Bool { FileManager.default.fileExists(atPath: url(nom).path) }
 
-    func assembler(_ nom: String, clips: [URL]) {
-        guard enCours == nil else { return }
+    // MARK: Ce qui a changé
+
+    /// Empreinte des sources d'un film : si elle change, le film est à refaire.
+    private func empreinte(_ sources: [URL]) -> String {
+        let details = sources.map { u -> String in
+            let date = (try? FileManager.default.attributesOfItem(atPath: u.path)[.modificationDate]) as? Date
+            return "\(u.lastPathComponent)@\(Int(date?.timeIntervalSince1970 ?? 0))"
+        }
+        return ([Qualite.actuelle.rawValue] + details).joined(separator: "|")
+    }
+
+    private var empreintes: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "films") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "films") }
+    }
+
+    private func aJour(_ nom: String, _ sources: [URL]) -> Bool {
+        existe(nom) && empreintes[nom] == empreinte(sources)
+    }
+
+    // MARK: Mise à jour
+
+    func tenirAJour() {
+        guard tache == nil else {
+            aRefaire = true
+            return
+        }
+        tache = Task {
+            fond = UIApplication.shared.beginBackgroundTask(withName: "films") {
+                Task { @MainActor in Atelier.partage.rendreLaMain() }
+            }
+            interrompu = false
+            repeat {
+                aRefaire = false
+                interrompu = !(await passer())
+            } while aRefaire && !interrompu
+            enCours = nil
+            tache = nil
+            rendreLaMain()
+        }
+    }
+
+    /// iOS accorde quelques secondes après la fermeture ; il faut les lui rendre à temps.
+    private func rendreLaMain() {
+        guard fond != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(fond)
+        fond = .invalid
+    }
+
+    /// Refait les films qui ne correspondent plus à leurs clips. Faux si l'un d'eux a échoué.
+    private func passer() async -> Bool {
+        let biblio = Bibliotheque.partagee
+        let taille = Qualite.actuelle.taille
+        for mois in biblio.moisAffiches {
+            let clips = biblio.clips(mois), nom = Self.nom(mois)
+            if clips.isEmpty {
+                retirer(nom)
+            } else if !aJour(nom, clips) {
+                guard await fabriquer(nom, clips, { sortie, suivi in
+                    try await Montage.film(clips: clips, vers: sortie, taille: taille, progression: suivi)
+                }) else { return false }
+            }
+        }
+        let mois = Mois.duProjet.filter { !biblio.clips($0).isEmpty }.map { url(Self.nom($0)) }
+        if mois.isEmpty {
+            retirer(Self.annee)
+        } else if !aJour(Self.annee, mois) {
+            return await fabriquer(Self.annee, mois) { sortie, suivi in
+                try await Montage.coller(mois, vers: sortie, taille: taille, progression: suivi)
+            }
+        }
+        return true
+    }
+
+    private func retirer(_ nom: String) {
+        guard existe(nom) else { return }
+        try? FileManager.default.removeItem(at: url(nom))
+        empreintes[nom] = nil
+    }
+
+    private func fabriquer(_ nom: String, _ sources: [URL],
+                           _ travail: (URL, @escaping Montage.Progression) async throws -> Void) async -> Bool {
+        // On ne gêne jamais la caméra.
+        while Navigation.partagee.camera { try? await Task.sleep(nanoseconds: 1_000_000_000) }
         enCours = nom
         progression = 0
-        erreur = nil
-        UIApplication.shared.isIdleTimerDisabled = true
-        Task {
-            // On travaille à côté : un film déjà réussi n'est remplacé que si le nouveau est complet.
-            let brouillon = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
-            do {
-                try await Montage.film(clips: clips, vers: brouillon, taille: Qualite.actuelle.taille) { p in
-                    Task { @MainActor in self.progression = p }
-                }
-                try? FileManager.default.removeItem(at: url(nom))
-                try FileManager.default.moveItem(at: brouillon, to: url(nom))
-                await Bibliotheque.partagee.copierDansGalerie(url(nom), date: nil)
-            } catch {
-                erreur = "\(error.localizedDescription) Garde l'appli ouverte à l'écran pendant l'assemblage."
-                try? FileManager.default.removeItem(at: brouillon)
+        let empreinteVoulue = empreinte(sources)
+        // On travaille à côté : un film réussi n'est remplacé que si le nouveau est complet.
+        let brouillon = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).mov")
+        defer { try? FileManager.default.removeItem(at: brouillon) }
+        do {
+            try await travail(brouillon) { p in
+                Task { @MainActor in Atelier.partage.progression = p }
             }
-            UIApplication.shared.isIdleTimerDisabled = false
-            enCours = nil
-            versions += 1
+            try? FileManager.default.removeItem(at: url(nom))
+            try FileManager.default.moveItem(at: brouillon, to: url(nom))
+            empreintes[nom] = empreinteVoulue
+            return true
+        } catch {
+            return false
         }
     }
 }
@@ -62,19 +147,19 @@ struct VueFilms: View {
     @EnvironmentObject private var biblio: Bibliotheque
     @EnvironmentObject private var carnet: Carnet
     @EnvironmentObject private var navigation: Navigation
-    @StateObject private var atelier = Atelier()
+    @ObservedObject private var atelier = Atelier.partage
     @State private var lecture: FilmChoisi?
     @State private var ouverte: JourChoisi?
 
     private var annee: Bobine {
-        Bobine(id: "\(Projet.annee) - annee complete", titre: "Le film de l'année", clips: biblio.clipsDeLAnnee, note: 10)
+        Bobine(id: Atelier.annee, titre: "Le film de l'année", clips: biblio.clipsDeLAnnee, note: 10)
     }
 
     /// Chaque affiche montre Phopho dans l'humeur moyenne du mois.
     private func bobine(_ mois: Mois) -> Bobine {
         let notes = mois.jours.compactMap { carnet.bilan($0).note }
         let moyenne = notes.isEmpty ? 6 : Int((Double(notes.reduce(0, +)) / Double(notes.count)).rounded())
-        return Bobine(id: "\(mois.id) - \(mois.nom)", titre: mois.annee == Projet.annee ? mois.nom : "Essais",
+        return Bobine(id: Atelier.nom(mois), titre: mois.annee == Projet.annee ? mois.nom : "Essais",
                       clips: biblio.clips(mois), note: max(1, min(10, moyenne)))
     }
 
@@ -85,24 +170,13 @@ struct VueFilms: View {
                 TitreCartoon(texte: "FILMS", taille: 48).padding(.bottom, 2)
                 cinema
                 CommandesFilm(bobine: annee, atelier: atelier) { lecture = FilmChoisi(url: atelier.url(annee.id)) }
-                Text("Garde l'appli ouverte à l'écran pendant l'assemblage.").font(Style.corps(15))
                 Sous("Les courts métrages", 28).padding(.top, 8)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 2), spacing: 13) {
                     ForEach(bobines) { b in
-                        Button { ouverte = JourChoisi(id: b.id) } label: { Affiche(bobine: b, pret: atelier.existe(b.id)) }
+                        Button { ouverte = JourChoisi(id: b.id) } label: { Affiche(bobine: b) }
                             .buttonStyle(.plain)
                             .disabled(b.clips.isEmpty)
                     }
-                }
-                if !biblio.clipsDeLAnnee.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Sous("Pour ton montage", 22)
-                        Text("Chaque clip est un fichier daté, comme 2027-01-31.mov. Tu les trouves aussi dans Fichiers > Sur mon iPhone > 365 Secondes > Clips.")
-                            .font(Style.corps(15))
-                        ShareLink(items: biblio.clipsDeLAnnee) { Text("Partager tous les clips") }.buttonStyle(BoutonSecondaire())
-                    }
-                    .carte()
-                    .padding(.top, 8)
                 }
             }
         }
@@ -116,10 +190,6 @@ struct VueFilms: View {
                 FicheFilm(bobine: b, atelier: atelier).presentationDetents([.height(470)]).presentationCornerRadius(26)
             }
         }
-        .alert("Assemblage interrompu", isPresented: Binding(
-            get: { atelier.erreur != nil }, set: { if !$0 { atelier.erreur = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(atelier.erreur ?? "") }
     }
 
     /// Salle de cinéma, avec la durée du film à l'écran.
@@ -142,7 +212,6 @@ struct VueFilms: View {
 /// Affiche d'un court métrage mensuel.
 private struct Affiche: View {
     let bobine: Bobine
-    let pret: Bool
 
     var body: some View {
         let vide = bobine.clips.isEmpty
@@ -163,7 +232,7 @@ private struct Affiche: View {
                 Text(vide ? "0 seconde" : bobine.duree).font(Style.corps(15)).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 4)
                 if !vide {
-                    Image(systemName: pret ? "play.fill" : "plus").font(.system(size: 12, weight: .black))
+                    Image(systemName: "play.fill").font(.system(size: 12, weight: .black))
                         .foregroundStyle(Style.blanc).frame(width: 28, height: 28)
                         .background(Style.accent, in: Circle())
                         .overlay { Circle().stroke(Style.encre, lineWidth: 2.5) }
@@ -182,31 +251,33 @@ private struct Affiche: View {
     }
 }
 
-/// Regarder, refaire, partager, ou assembler la première fois.
+/// Regarder ou partager. Les films se mettent à jour tout seuls.
 private struct CommandesFilm: View {
     let bobine: Bobine
     @ObservedObject var atelier: Atelier
     let regarder: () -> Void
 
     var body: some View {
-        if atelier.enCours == bobine.id {
-            VStack(alignment: .leading, spacing: 8) {
-                Sous("Assemblage… \(Int(atelier.progression * 100)) %", 20)
-                ProgressView(value: atelier.progression).tint(Style.accent)
-            }
-            .carte()
-        } else if bobine.clips.isEmpty {
+        if bobine.clips.isEmpty {
             Text("Filme ta première seconde pour lancer le film.").font(Style.corps(16)).carte()
         } else {
-            HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 9) {
                 if atelier.existe(bobine.id) {
-                    Button("Regarder", action: regarder).buttonStyle(BoutonPrincipal())
-                    Button("Refaire") { atelier.assembler(bobine.id, clips: bobine.clips) }.buttonStyle(BoutonSecondaire())
-                        .disabled(atelier.enCours != nil)
-                    ShareLink(item: atelier.url(bobine.id)) { Text("Partager") }.buttonStyle(BoutonSecondaire())
-                } else {
-                    Button("Assembler") { atelier.assembler(bobine.id, clips: bobine.clips) }.buttonStyle(BoutonPrincipal())
-                        .disabled(atelier.enCours != nil)
+                    HStack(spacing: 10) {
+                        Button("Regarder", action: regarder).buttonStyle(BoutonPrincipal())
+                        ShareLink(item: atelier.url(bobine.id)) { Text("Partager") }.buttonStyle(BoutonSecondaire())
+                    }
+                } else if atelier.enCours == nil && !atelier.interrompu {
+                    Text("Le film se prépare.").font(Style.corps(16)).carte()
+                }
+                if atelier.enCours != nil {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Sous("Mise à jour des films", 18)
+                        ProgressView(value: min(1, max(0, atelier.progression))).tint(Style.accent)
+                    }
+                    .carte()
+                } else if atelier.interrompu {
+                    Text("La mise à jour reprendra à la prochaine ouverture de l'appli.").font(Style.corps(15))
                 }
             }
         }
@@ -231,7 +302,6 @@ private struct FicheFilm: View {
                 Spacer(minLength: 0)
             }
             CommandesFilm(bobine: bobine, atelier: atelier) { lecture = FilmChoisi(url: atelier.url(bobine.id)) }
-            Text("Garde l'appli ouverte à l'écran pendant l'assemblage.").font(Style.corps(15))
             Spacer(minLength: 0)
         }
         .padding(20)
@@ -269,17 +339,19 @@ struct VueFilm: View {
 
 struct VueReglages: View {
     @EnvironmentObject private var biblio: Bibliotheque
+    @EnvironmentObject private var carnet: Carnet
     @Environment(\.dismiss) private var fermer
     @ObservedObject private var matchs = Matchs.partages
     @AppStorage("qualite") private var qualite = Qualite.uhd.rawValue
     @State private var importer = false
     @State private var resultat: String?
+    @State private var copie = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 EnTete(titre: "Réglages") { fermer() }
-                bloc("Image", "Format 9:16, \(Projet.imagesParSeconde) images par seconde. À choisir avant le 1er janvier, puis à ne plus changer.") {
+                bloc("Image") {
                     HStack(spacing: 10) {
                         ForEach(Qualite.allCases) { q in
                             Button(q.rawValue) { qualite = q.rawValue }
@@ -288,7 +360,7 @@ struct VueReglages: View {
                         }
                     }
                 }
-                bloc("Notifications", "Seconde du jour entre 8 h 30 et 20 h, bilan à 20 h. Le test arrive 5 secondes après : verrouille l'écran pour le voir comme en vrai.") {
+                bloc("Notifications") {
                     Button("Tester une notification") { Rappels.tester() }.buttonStyle(BoutonSecondaire())
                 }
                 bloc("Matchs de Nantes", texteMatchs) {
@@ -299,7 +371,8 @@ struct VueReglages: View {
                         }
                     }
                 }
-                bloc("Sauvegarde", "Reprend des clips nommés comme 2027-01-31.mov et le fichier bilan.json, sans écraser ce qui existe.") {
+                donnees
+                bloc("Sauvegarde") {
                     Button("Restaurer clips et bilans") { importer = true }.buttonStyle(BoutonSecondaire())
                     if let resultat { Text(resultat).font(Style.corps(16)) }
                 }
@@ -317,16 +390,40 @@ struct VueReglages: View {
         }
     }
 
-    private var texteMatchs: String {
-        guard let lu = matchs.luLe else { return "Phopho sort son écharpe ces jours-là. Dates intégrées à l'appli, le calendrier en ligne n'a pas encore été lu." }
-        return "Phopho sort son écharpe ces jours-là. Calendrier lu en ligne : \(Jour.texte(lu).lowercased())."
+    @ViewBuilder private var donnees: some View {
+        let liens = carnet.bilans.sorted { $0.key < $1.key }.compactMap { $0.value.chanson?.spotify }
+        let bilan = FileManager.default.fileExists(atPath: carnet.tableur.path)
+        let clips = biblio.moisAffiches.flatMap { biblio.clips($0) }
+        if bilan || !clips.isEmpty {
+            bloc("Récupérer mes données") {
+                if bilan {
+                    ShareLink(item: carnet.tableur) { Text("Tableau pour Excel") }.buttonStyle(BoutonSecondaire())
+                    ShareLink(item: carnet.journal) { Text("Journal à relire") }.buttonStyle(BoutonSecondaire())
+                }
+                if !liens.isEmpty {
+                    Button(copie ? "Liens copiés" : "Copier mes liens Spotify") {
+                        UIPasteboard.general.string = liens.joined(separator: "\n")
+                        copie = true
+                    }
+                    .buttonStyle(BoutonSecondaire())
+                }
+                if !clips.isEmpty {
+                    ShareLink(items: clips) { Text("Partager tous les clips") }.buttonStyle(BoutonSecondaire())
+                }
+            }
+        }
     }
 
-    private func bloc<C: View>(_ titre: String, _ note: String, @ViewBuilder _ contenu: () -> C) -> some View {
+    private var texteMatchs: String {
+        guard let lu = matchs.luLe else { return "Dates intégrées à l'appli, calendrier en ligne pas encore lu" }
+        return "Calendrier lu en ligne \(Jour.texte(lu).lowercased())"
+    }
+
+    private func bloc<C: View>(_ titre: String, _ note: String = "", @ViewBuilder _ contenu: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 11) {
             Sous(titre, 22)
             contenu()
-            Text(note).font(Style.corps(15)).foregroundStyle(Style.gris)
+            if !note.isEmpty { Text(note).font(Style.corps(15)).foregroundStyle(Style.gris) }
         }
         .carte()
     }

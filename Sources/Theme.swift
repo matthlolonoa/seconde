@@ -241,6 +241,7 @@ struct OuiNon: View {
 
 enum Occupation: String, CaseIterable {
     case siffle, tapote, selfie, photo, etire, salut, trebuche, danse, glace, echarpe
+    case plage, fleur, feuille, chocolat, parapluie, peur, neige, cherche
 
     var description: String {
         switch self {
@@ -254,24 +255,56 @@ enum Occupation: String, CaseIterable {
         case .danse: return "Phopho danse"
         case .glace: return "Phopho mange une glace"
         case .echarpe: return "Phopho brandit une écharpe jaune et verte"
+        case .plage: return "Phopho part à la plage avec sa serviette"
+        case .fleur: return "Phopho sent une marguerite"
+        case .feuille: return "Phopho agite une feuille d'érable"
+        case .chocolat: return "Phopho boit un chocolat chaud"
+        case .parapluie: return "Phopho s'abrite sous son parapluie"
+        case .peur: return "Phopho a peur de l'orage"
+        case .neige: return "Phopho se réchauffe les mains"
+        case .cherche: return "Phopho cherche son chemin dans le brouillard"
         }
     }
 
-    /// L'écharpe ne sort que les jours de match de Nantes, et alors une fois sur deux.
-    static func tirage(match: Bool) -> [Occupation] {
-        let autres = allCases.filter { $0 != .echarpe }.shuffled()
-        return match ? autres.flatMap { [.echarpe, $0] } : autres
+    /// Celles qui sortent toute l'année.
+    private static let habituelles: [Occupation] = [.siffle, .tapote, .selfie, .photo, .etire, .salut, .trebuche, .danse]
+
+    private static func duMoment(_ ciel: Ciel, _ saison: Saison) -> [Occupation] {
+        switch ciel {
+        case .pluie: return [.parapluie]
+        case .orage: return [.peur]
+        case .neige: return [.neige]
+        case .brouillard: return [.cherche]
+        case .soleil, .nuages:
+            switch saison {
+            case .printemps: return ciel == .soleil ? [.fleur, .glace] : [.fleur]
+            case .ete: return [.plage, .glace]
+            case .automne: return [.feuille]
+            case .hiver: return [.chocolat]
+            }
+        }
+    }
+
+    /// Une animation liée à la météo, une habituelle, et l'écharpe de Nantes les jours de match.
+    static func tirage(match: Bool, ciel: Ciel, saison: Saison) -> [Occupation] {
+        let moment = duMoment(ciel, saison).shuffled()
+        return habituelles.shuffled().enumerated().flatMap { i, o in
+            (match ? [.echarpe] : []) + [moment[i % moment.count], o]
+        }
     }
 }
 
 /// Phopho marche : boucles de 50 images à 25 images par seconde.
 /// Il change d'occupation toutes les 8 secondes, ou dès qu'on le touche.
 struct Phopho: View {
+    let ciel: Ciel
+    let saison: Saison
     @Environment(\.accessibilityReduceMotion) private var calme
     @State private var images: [UIImage] = []
     @State private var occupation = Occupation.salut
     @State private var file: [Occupation] = []
     @State private var tour = 0
+    @State private var fileFaitePour = ""
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 25.0, paused: calme || images.isEmpty)) { temps in
@@ -287,9 +320,14 @@ struct Phopho: View {
         .accessibilityElement()
         .accessibilityLabel(occupation.description)
         .accessibilityAddTraits(.isButton)
-        .task(id: tour) {
+        .task(id: "\(tour)-\(ciel.rawValue)-\(saison.rawValue)") {
+            // Le temps a changé : on refait la file des animations.
+            if fileFaitePour != ciel.rawValue + saison.rawValue {
+                file = []
+                fileFaitePour = ciel.rawValue + saison.rawValue
+            }
             while !Task.isCancelled {
-                if file.isEmpty { file = Occupation.tirage(match: Matchs.partages.aujourdhui) }
+                if file.isEmpty { file = Occupation.tirage(match: Matchs.partages.aujourdhui, ciel: ciel, saison: saison) }
                 let suivante = file.removeFirst()
                 let lues = await Self.charger(suivante)
                 guard !Task.isCancelled else { return }
@@ -308,54 +346,6 @@ struct Phopho: View {
                   let image = UIImage(contentsOfFile: u.path) else { return nil }
             return image.preparingForDisplay() ?? image
         }
-    }
-}
-
-/// Le décor : Phopho avance sur une pellicule de 12 images, une par mois.
-struct Promenade: View {
-    /// 0 le 1er janvier, 1 le 31 décembre.
-    let avancement: Double
-
-    var body: some View {
-        GeometryReader { g in
-            let e = g.size.width / 350
-            ZStack(alignment: .topLeading) {
-                VStack(spacing: 0) {
-                    Dessin(nom: "paysage", type: "jpg").frame(width: 350 * e, height: 152 * e)
-                    pellicule.frame(width: 350 * e, height: 34 * e)
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .overlay { RoundedRectangle(cornerRadius: 12).stroke(Style.encre, lineWidth: 4) }
-                // Les pieds sont à 388 sur 410 dans le dessin.
-                Phopho()
-                    .frame(width: 155 * e, height: 172 * e)
-                    .offset(x: (44 + 252 * avancement - 72) * e, y: -11 * e)
-            }
-        }
-        .aspectRatio(350.0 / 186.0, contentMode: .fit)
-    }
-
-    private var pellicule: some View {
-        Canvas { c, t in
-            c.fill(Path(CGRect(origin: .zero, size: t)), with: .color(Style.encre))
-            let e = t.width / 350
-            for i in 0..<12 {
-                let r = CGRect(x: (9 + CGFloat(i) * 28) * e, y: 8.5 * e, width: 24 * e, height: 17 * e)
-                c.fill(Path(roundedRect: r, cornerRadius: 2 * e), with: .color(Color(hexa: 0x6B6157)))
-                let part = min(1, max(0, avancement * 12 - Double(i)))
-                if part > 0 {
-                    let plein = CGRect(x: r.minX, y: r.minY, width: r.width * CGFloat(part), height: r.height)
-                    c.fill(Path(roundedRect: plein, cornerRadius: 2 * e), with: .color(Style.accent))
-                }
-            }
-            for i in 0..<30 {
-                for y in [2.5, 28.0] {
-                    let r = CGRect(x: (6 + CGFloat(i) * 11.4) * e, y: CGFloat(y) * e, width: 5.5 * e, height: 3.5 * e)
-                    c.fill(Path(roundedRect: r, cornerRadius: e), with: .color(Style.creme))
-                }
-            }
-        }
-        .accessibilityLabel("Année parcourue à \(Int(avancement * 100)) %")
     }
 }
 

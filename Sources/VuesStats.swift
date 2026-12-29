@@ -4,7 +4,6 @@ import UIKit
 struct VueStats: View {
     @EnvironmentObject private var carnet: Carnet
     @EnvironmentObject private var biblio: Bibliotheque
-    @State private var copie = false
 
     private struct Moyenne: Identifiable {
         let id: String
@@ -34,7 +33,7 @@ struct VueStats: View {
                     noteMoyenne(notes)
                 }
                 moyenneDesPas(d)
-                joursTravailles(d)
+                travailEtRepos(d)
                 sport(d)
                 alcool(d)
                 if !notes.isEmpty { bloc("Mes journées, de 1 à 10") { repartition(notes) } }
@@ -43,7 +42,13 @@ struct VueStats: View {
                 classement("Note selon la journée", moyennes(d) { $0.etiquettes })
                 classement("Note selon la météo", moyennes(d) { $0.meteo.map { [$0] } ?? [] })
                 records(d)
-                exports(d)
+            }
+        }
+        // Tant que la page est ouverte, les pas du jour avancent.
+        .task {
+            while !Task.isCancelled {
+                await carnet.completerPas()
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
             }
         }
     }
@@ -64,59 +69,86 @@ struct VueStats: View {
         .carte()
     }
 
-    /// Moyenne depuis le 1er janvier. Aujourd'hui n'est pas fini, il ne compte pas encore.
+    /// Aujourd'hui en direct, et la moyenne des jours terminés.
     @ViewBuilder private func moyenneDesPas(_ d: [String: Bilan]) -> some View {
         let pas = d.filter { $0.key < Jour.aujourdhui }.compactMap { $0.value.pas }.filter { $0 > 0 }
-        if !pas.isEmpty {
-            VStack(alignment: .leading, spacing: 5) {
-                Sous("Mes pas par jour", 22)
-                TitreCartoon(texte: entier(pas.reduce(0, +) / pas.count), taille: 44, couleur: Style.moutarde)
-                Text("en moyenne depuis le début").font(Style.corps(16))
+        let duJour = carnet.bilan(Jour.aujourdhui).pas
+        if !pas.isEmpty || duJour != nil {
+            HStack(alignment: .top, spacing: 8) {
+                chiffre("Pas aujourd'hui", entier(duJour ?? 0), Style.accent)
+                Spacer(minLength: 0)
+                if !pas.isEmpty { chiffre("Par jour", entier(pas.reduce(0, +) / pas.count), Style.moutarde) }
             }
             .carte(Style.abricot)
         }
     }
 
-    @ViewBuilder private func joursTravailles(_ d: [String: Bilan]) -> some View {
-        let montage = d.values.filter { $0.etiquettes.contains(TypeJournee.montage.rawValue) }.count
-        let tournage = d.values.filter { $0.etiquettes.contains(TypeJournee.tournage.rawValue) }.count
-        let deux = d.values.filter {
-            $0.etiquettes.contains(TypeJournee.montage.rawValue) && $0.etiquettes.contains(TypeJournee.tournage.rawValue)
-        }.count
-        if montage + tournage > 0 {
-            VStack(alignment: .leading, spacing: 10) {
-                Sous("Jours travaillés", 22)
-                // Un jour avec montage et tournage ne compte qu'une fois.
-                TitreCartoon(texte: "\(montage + tournage - deux)", taille: 48, couleur: Style.accent)
-                HStack(spacing: 22) {
-                    metier(.montage, montage)
-                    metier(.tournage, tournage)
-                }
-                if deux > 0 { Text("dont \(pluriel(deux, "jour")) avec les deux").font(Style.corps(16)) }
-            }
-            .carte()
+    private func chiffre(_ titre: String, _ valeur: String, _ couleur: Color) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Sous(titre, 21).lineLimit(1).minimumScaleFactor(0.7)
+            TitreCartoon(texte: valeur, taille: 32, couleur: couleur)
         }
     }
 
-    private func metier(_ t: TypeJournee, _ n: Int) -> some View {
-        HStack(spacing: 9) {
-            Dessin(nom: "dessin-\(t.rawValue)").frame(width: 42, height: 42).padding(4)
-                .background(t.fond, in: RoundedRectangle(cornerRadius: 9))
-                .overlay { RoundedRectangle(cornerRadius: 9).stroke(Style.encre, lineWidth: 3) }
-            VStack(alignment: .leading, spacing: 0) {
-                Text("\(n)").font(Style.titre(26))
-                Text(t.rawValue.lowercased()).font(Style.corps(15))
+    /// Un jour avec du montage ou du tournage est travaillé, même s'il a aussi une étiquette de repos.
+    private func travailEtRepos(_ d: [String: Bilan]) -> some View {
+        let travail: [TypeJournee] = [.montage, .tournage], chill: [TypeJournee] = [.repos, .vacances, .famille, .sortie]
+        func avec(_ b: Bilan, _ types: [TypeJournee]) -> Bool { types.contains { b.etiquettes.contains($0.rawValue) } }
+        let travailles = d.values.filter { avec($0, travail) }
+        let libres = d.values.filter { avec($0, chill) && !avec($0, travail) }
+        func compte(_ t: TypeJournee, _ jours: [Bilan]) -> Int { jours.filter { avec($0, [t]) }.count }
+        return HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Sous("Jours travaillés", 21)
+                TitreCartoon(texte: "\(travailles.count)", taille: 42, couleur: Style.accent)
+                ForEach(travail) { t in
+                    HStack(spacing: 9) {
+                        vignette(t, 38)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("\(compte(t, travailles))").font(Style.titre(25))
+                            Text(t.rawValue.lowercased()).font(Style.corps(14))
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
             }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .carte()
+            VStack(alignment: .leading, spacing: 10) {
+                Sous("Jours chill", 21)
+                TitreCartoon(texte: "\(libres.count)", taille: 42, couleur: TypeJournee.repos.fond)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 2), alignment: .leading, spacing: 10) {
+                    ForEach(chill) { t in
+                        HStack(spacing: 6) {
+                            vignette(t, 32)
+                            Text("\(compte(t, libres))").font(Style.titre(20)).lineLimit(1).minimumScaleFactor(0.6)
+                            Spacer(minLength: 0)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("\(t.rawValue) : \(compte(t, libres))")
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .top)
+            .carte()
         }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func vignette(_ t: TypeJournee, _ cote: CGFloat) -> some View {
+        Dessin(nom: "dessin-\(t.rawValue)").frame(width: cote, height: cote).padding(3)
+            .background(t.fond, in: RoundedRectangle(cornerRadius: 9))
+            .overlay { RoundedRectangle(cornerRadius: 9).stroke(Style.encre, lineWidth: 3) }
     }
 
     @ViewBuilder private func sport(_ d: [String: Bilan]) -> some View {
         let reponses = d.filter { $0.value.sport != nil }
-        let seances = reponses.values.filter { $0.sport == true }.count
+        let avec = reponses.values.filter { $0.sport == true }.count
         if let premier = reponses.keys.min(), let debut = Jour.date(premier), let fin = Jour.date(Jour.aujourdhui) {
             let ecoules = (Jour.calendrier.dateComponents([.day], from: debut, to: fin).day ?? 0) + 1
-            jauge("Sport", "dessin-sport", Double(seances) / Double(reponses.count), Color(hexa: 0x5F8FC0),
-                  pluriel(seances, "séance"), "\(dec(Double(seances) / max(1, Double(ecoules) / 7))) par semaine")
+            let rythme = Double(avec) / max(1, Double(ecoules) / 7)
+            jauge("Sport : \(dec(rythme)) \(rythme >= 2 ? "séances" : "séance") par semaine", "sport",
+                  avec, reponses.count - avec, Color(hexa: 0x5F8FC0), Color(hexa: 0xD9D0BD))
         }
     }
 
@@ -124,32 +156,31 @@ struct VueStats: View {
         let avec = d.values.filter { $0.alcool == true }.count
         let sans = d.values.filter { $0.alcool == false }.count
         if avec + sans > 0 {
-            jauge("Alcool", "dessin-alcool", Double(avec) / Double(avec + sans), Color(hexa: 0xB8364C),
-                  "\(pluriel(avec, "jour")) avec", "\(pluriel(sans, "jour")) sans")
+            jauge("Alcool", "alcool", avec, sans, Color(hexa: 0xE0A02C), Color(hexa: 0x84BDDB))
         }
     }
 
-    private func jauge(_ titre: String, _ dessin: String, _ part: Double, _ couleur: Color,
-                       _ gauche: String, _ droite: String) -> some View {
-        HStack(spacing: 14) {
-            Dessin(nom: dessin).frame(width: 62, height: 62)
-            VStack(alignment: .leading, spacing: 6) {
-                Sous(titre, 22)
-                barre(part, couleur, 22)
-                HStack {
-                    Text(gauche)
-                    Spacer()
-                    Text(droite)
-                }
-                .font(Style.corps(15))
+    private func jauge(_ titre: String, _ dessin: String, _ avec: Int, _ sans: Int, _ plein: Color, _ vide: Color) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Sous(titre, 22).lineLimit(1).minimumScaleFactor(0.6)
+            HStack(spacing: 10) {
+                Dessin(nom: "dessin-\(dessin)").frame(width: 50, height: 50)
+                barre(Double(avec) / Double(max(1, avec + sans)), plein, 22, vide: vide)
+                Dessin(nom: "dessin-sans-\(dessin)").frame(width: 50, height: 50)
             }
+            HStack {
+                Text("\(pluriel(avec, "jour")) avec")
+                Spacer()
+                Text("\(pluriel(sans, "jour")) sans")
+            }
+            .font(Style.corps(15))
         }
         .carte()
     }
 
-    private func barre(_ part: Double, _ couleur: Color, _ hauteur: CGFloat) -> some View {
+    private func barre(_ part: Double, _ couleur: Color, _ hauteur: CGFloat, vide: Color = Style.sable) -> some View {
         GeometryReader { g in
-            Style.sable
+            vide
                 .overlay(alignment: .leading) {
                     couleur.frame(width: g.size.width * CGFloat(max(0, min(1, part))))
                         .overlay(alignment: .trailing) { Style.encre.frame(width: part > 0 ? 3 : 0) }
@@ -282,37 +313,21 @@ struct VueStats: View {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
                 ForEach(Array(liste.enumerated()), id: \.offset) { i, r in
                     VStack(spacing: 3) {
-                        Dessin(nom: r.dessin).scaledToFit().frame(height: 58)
-                        Sous(r.valeur, 27).foregroundStyle(Style.accent).lineLimit(1).minimumScaleFactor(0.5)
-                        Text(r.detail).font(Style.corps(15)).multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
+                        Sous(r.titre, 18).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                            .frame(minHeight: 42)
+                        Dessin(nom: r.dessin).scaledToFit().frame(height: 66)
+                        Sous(r.valeur, 28).foregroundStyle(Style.accent).lineLimit(1).minimumScaleFactor(0.5)
+                        Text(r.detail).font(Style.corps(14.5)).foregroundStyle(Style.gris).multilineTextAlignment(.center)
+                            .lineLimit(2).minimumScaleFactor(0.8)
                         Spacer(minLength: 0)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 138)
+                    .frame(maxWidth: .infinity, minHeight: 172)
                     .padding(9)
                     .background((i / 2 + i) % 2 == 0 ? Style.blanc : Style.abricot, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).stroke(Style.encre, lineWidth: 3.5) }
                     .accessibilityElement(children: .combine)
                 }
             }
-        }
-    }
-
-    @ViewBuilder private func exports(_ d: [String: Bilan]) -> some View {
-        if FileManager.default.fileExists(atPath: carnet.tableur.path) {
-            let liens = d.sorted { $0.key < $1.key }.compactMap { $0.value.chanson?.spotify }
-            bloc("Récupérer mes données") {
-                ShareLink(item: carnet.tableur) { Text("Tableau pour Excel") }.buttonStyle(BoutonSecondaire())
-                ShareLink(item: carnet.journal) { Text("Journal à relire") }.buttonStyle(BoutonSecondaire())
-                if !liens.isEmpty {
-                    Button(copie ? "Liens copiés" : "Copier mes liens Spotify (\(liens.count))") {
-                        UIPasteboard.general.string = liens.joined(separator: "\n")
-                        copie = true
-                    }
-                    .buttonStyle(BoutonSecondaire())
-                }
-            }
-            .padding(.top, 8)
         }
     }
 
@@ -329,57 +344,93 @@ func dec(_ v: Double) -> String { String(format: "%.1f", locale: Locale(identifi
 func pluriel(_ n: Int, _ mot: String) -> String { "\(n) \(mot)\(n > 1 ? "s" : "")" }
 
 struct Record {
+    let titre: String
     let valeur: String
     let detail: String
     let dessin: String
 
     static func calculer(_ d: [String: Bilan], filmes: Set<String>) -> [Record] {
         var t: [Record] = []
-        let cal = Jour.calendrier
 
         if let m = d.max(by: { ($0.value.pas ?? 0) < ($1.value.pas ?? 0) }), let pas = m.value.pas, pas > 0 {
-            t.append(Record(valeur: entier(pas), detail: "pas, plus grosse marche", dessin: "record-pas"))
+            t.append(Record(titre: "Record de pas en une journée", valeur: entier(pas), detail: long(m.key), dessin: "record-pas"))
         }
         let annee = filmes.filter { $0.hasPrefix("\(Projet.annee)-") }
-        let serie = plusLongueSerie(annee.isEmpty ? filmes : annee)
-        if serie > 0 { t.append(Record(valeur: pluriel(serie, "jour"), detail: "plus longue série filmée", dessin: "dessin-Tournage")) }
-
-        let dix = d.values.filter { $0.note == 10 }.count
-        if dix > 0 { t.append(Record(valeur: "\(dix) fois", detail: "une journée à 10", dessin: "filtre-humeur")) }
-
+        if let s = plusLongueSerie(annee.isEmpty ? filmes : annee) {
+            t.append(Record(titre: "Jours filmés d'affilée", valeur: pluriel(s.jours, "jour"), detail: plage(s.debut, s.fin),
+                            dessin: "dessin-Tournage"))
+        }
+        if let s = semaineSportive(d) {
+            t.append(Record(titre: "Semaine la plus sportive", valeur: pluriel(s.seances, "séance"), detail: plage(s.lundi, s.dimanche),
+                            dessin: "dessin-sport"))
+        }
+        if let s = plusLongueSerie(Set(d.filter { $0.value.alcool == false }.keys)) {
+            t.append(Record(titre: "Jours d'affilée sans alcool", valeur: pluriel(s.jours, "jour"), detail: plage(s.debut, s.fin),
+                            dessin: "dessin-sans-alcool"))
+        }
+        if let m = d.filter({ $0.value.temperature != nil })
+            .max(by: { ($0.value.temperature ?? 0) < ($1.value.temperature ?? 0) }), let v = m.value.temperature {
+            t.append(Record(titre: "Journée la plus chaude", valeur: degres(v), detail: long(m.key), dessin: "record-chaud"))
+        }
+        // Le minimum du jour ; à défaut, le maximum pour les tout premiers bilans.
+        func froid(_ b: Bilan) -> Double? { b.temperatureMin ?? b.temperature }
+        if let m = d.filter({ froid($0.value) != nil })
+            .min(by: { (froid($0.value) ?? 0) < (froid($1.value) ?? 0) }), let v = froid(m.value) {
+            t.append(Record(titre: "Journée la plus froide", valeur: degres(v), detail: long(m.key), dessin: "record-froid"))
+        }
+        let dix = d.filter { $0.value.note == 10 }.keys.sorted()
+        if let dernier = dix.last {
+            t.append(Record(titre: "Journées à 10", valeur: pluriel(dix.count, "jour"), detail: "la dernière, le \(court(dernier))",
+                            dessin: "filtre-humeur"))
+        }
         // Cinq notes au minimum pour qu'un mois compte.
         if let m = meilleure(d, minimum: 5, { String($0.prefix(7)) }), let n = Int(m.cle.suffix(2)) {
-            t.append(Record(valeur: Mois.noms[n - 1], detail: "meilleur mois : \(dec(m.note))", dessin: "record-etoile"))
+            t.append(Record(titre: "Meilleur mois", valeur: Mois.noms[n - 1], detail: "\(dec(m.note)) de moyenne", dessin: "record-etoile"))
         }
-        let sobres = Set(d.filter { $0.value.alcool == false }.keys)
-        let sobre = plusLongueSerie(sobres)
-        if sobre > 1 { t.append(Record(valeur: pluriel(sobre, "jour"), detail: "plus longue série sans alcool", dessin: "record-eau")) }
-
         let semaine = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"]
-        if let m = meilleure(d, minimum: 2, { cle in
-            Jour.date(cle).map { semaine[cal.component(.weekday, from: $0) - 1] } ?? ""
-        }) {
-            t.append(Record(valeur: m.cle, detail: "ton jour préféré : \(dec(m.note))", dessin: "humeur-9"))
+        let parJour = meilleure(d, minimum: 2) { cle -> String in
+            guard let date = Jour.date(cle) else { return "" }
+            return semaine[Jour.calendrier.component(.weekday, from: date) - 1]
         }
-
-        if let s = semaineSportive(d) {
-            t.append(Record(valeur: pluriel(s.seances, "séance"), detail: "semaine la plus sportive, du \(s.lundi)", dessin: "dessin-sport"))
-        }
-        if let chaud = d.values.compactMap(\.temperature).max() {
-            t.append(Record(valeur: "\(Int(chaud.rounded())) °C", detail: "journée la plus chaude", dessin: "dessin-Vacances"))
+        if let m = parJour {
+            t.append(Record(titre: "Jour préféré", valeur: m.cle, detail: "\(dec(m.note)) de moyenne", dessin: "humeur-9"))
         }
         let villes = compter(d.values.compactMap(\.ville))
         if let v = villes.first {
-            t.append(Record(valeur: pluriel(villes.count, "ville"), detail: "la plus visitée : \(v.nom)", dessin: "dessin-Famille"))
+            t.append(Record(titre: "Villes visitées", valeur: pluriel(villes.count, "ville"), detail: "surtout \(v.nom)", dessin: "dessin-Famille"))
         }
-        let chansons = compter(d.values.compactMap { $0.chanson?.titre })
-        if let c = chansons.first, c.nombre > 1 {
-            t.append(Record(valeur: "\(c.nombre) fois", detail: "la même chanson : \(c.nom)", dessin: "record-musique"))
+        if let c = compter(d.values.compactMap { $0.chanson?.titre }).first, c.nombre > 1 {
+            t.append(Record(titre: "Chanson la plus choisie", valeur: "\(c.nombre) fois", detail: c.nom, dessin: "record-musique"))
         }
         let km = Int(d.values.compactMap(\.metres).reduce(0, +) / 1000)
-        if km > 0 { t.append(Record(valeur: "\(entier(km)) km", detail: "à pied depuis le début", dessin: "record-route")) }
+        if km > 0 {
+            t.append(Record(titre: "Distance à pied", valeur: "\(entier(km)) km", detail: "depuis le début", dessin: "record-route"))
+        }
         return t
     }
+
+    // MARK: Dates
+
+    private static func long(_ cle: String) -> String { Jour.texte(cle).lowercased() }
+
+    /// « 13 avril »
+    private static func court(_ cle: String) -> String {
+        guard let m = Int(cle.dropFirst(5).prefix(2)), let j = Int(cle.suffix(2)), (1...12).contains(m) else { return cle }
+        return "\(j == 1 ? "1er" : "\(j)") \(Mois.noms[m - 1].lowercased())"
+    }
+
+    /// « du 3 au 9 mai », « du 2 mars au 13 avril »
+    private static func plage(_ debut: String, _ fin: String) -> String {
+        if debut == fin { return "le \(court(debut))" }
+        if debut.prefix(7) == fin.prefix(7) {
+            return "du \(court(debut).components(separatedBy: " ")[0]) au \(court(fin))"
+        }
+        return "du \(court(debut)) au \(court(fin))"
+    }
+
+    private static func degres(_ v: Double) -> String { "\(Int(v.rounded())) °C" }
+
+    // MARK: Calculs
 
     private static func compter(_ noms: [String]) -> [(nom: String, nombre: Int)] {
         Dictionary(noms.map { ($0, 1) }, uniquingKeysWith: +)
@@ -387,16 +438,22 @@ struct Record {
             .sorted { $0.nombre == $1.nombre ? $0.nom < $1.nom : $0.nombre > $1.nombre }
     }
 
-    /// Nombre de jours d'affilée le plus élevé.
-    static func plusLongueSerie(_ jours: Set<String>) -> Int {
-        var meilleure = 0, serie = 0
+    private static func decaler(_ cle: String, _ jours: Int) -> String? {
+        Jour.date(cle).flatMap { Jour.calendrier.date(byAdding: .day, value: jours, to: $0) }.map { Jour.cle($0) }
+    }
+
+    /// Plus grand nombre de jours d'affilée ; à égalité, la première série.
+    static func plusLongueSerie(_ jours: Set<String>) -> (jours: Int, debut: String, fin: String)? {
+        var record: (jours: Int, debut: String, fin: String)?
+        var serie = 0
+        var debut = ""
         var attendu: String?
         for j in jours.sorted() {
-            serie = j == attendu ? serie + 1 : 1
-            meilleure = max(meilleure, serie)
-            attendu = Jour.date(j).flatMap { Jour.calendrier.date(byAdding: .day, value: 1, to: $0) }.map { Jour.cle($0) }
+            if j == attendu { serie += 1 } else { serie = 1; debut = j }
+            if serie > (record?.jours ?? 0) { record = (jours: serie, debut: debut, fin: j) }
+            attendu = decaler(j, 1)
         }
-        return meilleure
+        return record
     }
 
     private static func meilleure(_ d: [String: Bilan], minimum: Int, _ groupe: (String) -> String) -> (cle: String, note: Double)? {
@@ -409,16 +466,17 @@ struct Record {
             .max { $0.note == $1.note ? $0.cle > $1.cle : $0.note < $1.note }
     }
 
-    /// Semaine du lundi au dimanche.
-    private static func semaineSportive(_ d: [String: Bilan]) -> (seances: Int, lundi: String)? {
+    /// Semaine du lundi au dimanche ; à égalité, la première.
+    private static func semaineSportive(_ d: [String: Bilan]) -> (seances: Int, lundi: String, dimanche: String)? {
         var semaines: [String: Int] = [:]
         for (jour, b) in d where b.sport == true {
             guard let date = Jour.date(jour) else { continue }
             let depuisLundi = (Jour.calendrier.component(.weekday, from: date) + 5) % 7
-            guard let lundi = Jour.calendrier.date(byAdding: .day, value: -depuisLundi, to: date) else { continue }
-            semaines[Jour.cle(lundi), default: 0] += 1
+            guard let lundi = decaler(jour, -depuisLundi) else { continue }
+            semaines[lundi, default: 0] += 1
         }
-        guard let m = semaines.max(by: { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }) else { return nil }
-        return (seances: m.value, lundi: Jour.texte(m.key).lowercased())
+        guard let m = semaines.max(by: { $0.value == $1.value ? $0.key > $1.key : $0.value < $1.value }),
+              let dimanche = decaler(m.key, 6) else { return nil }
+        return (seances: m.value, lundi: m.key, dimanche: dimanche)
     }
 }

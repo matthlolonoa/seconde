@@ -39,7 +39,7 @@ Si elle expire, relance l'installation avec **le même fichier et le même ident
 
 - [ ] Réglages (tout en bas du calendrier) > Tester une notification, écran verrouillé, puis touche-la.
 - [ ] Filmer une prise, choisir la seconde, vérifier la copie dans Photos.
-- [ ] Filmer un deuxième jour, puis Films > Essais > Assembler.
+- [ ] Filmer un deuxième jour, puis Films > Essais > Regarder.
 - [ ] Toucher un jour vide passé et importer une vidéo.
 - [ ] Faire un bilan, chercher une chanson, puis ouvrir l'onglet Stats.
 - [ ] Choisir 4K ou 1080p, et ne plus y toucher.

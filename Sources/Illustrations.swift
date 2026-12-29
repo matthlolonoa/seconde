@@ -13,7 +13,7 @@ enum TypeJournee: String, CaseIterable, Identifiable {
         case .repos: return Color(hexa: 0x5B6FA3)
         case .vacances: return Color(hexa: 0x6F9FD0)
         case .famille: return Color(hexa: 0x93B868)
-        case .sortie: return Color(hexa: 0xA4639B)
+        case .sortie: return Color(hexa: 0x4F9463)
         }
     }
 

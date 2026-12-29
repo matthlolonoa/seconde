@@ -95,6 +95,39 @@ enum Montage {
         }
     }
 
+    /// Met bout à bout des films déjà au bon format, sans les réencoder : presque immédiat, sans perte.
+    static func coller(_ fichiers: [URL], vers sortie: URL, taille: CGSize, progression: @escaping Progression) async throws {
+        let compo = AVMutableComposition()
+        guard let video = compo.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+            throw ErreurMontage.sansVideo
+        }
+        var audio: AVMutableCompositionTrack?
+        var curseur = CMTime.zero
+        for fichier in fichiers {
+            let asset = AVURLAsset(url: fichier)
+            guard let piste = try await asset.loadTracks(withMediaType: .video).first else { continue }
+            let plage = try await piste.load(.timeRange)
+            try video.insertTimeRange(plage, of: piste, at: curseur)
+            if let son = try await asset.loadTracks(withMediaType: .audio).first {
+                let commun = try await son.load(.timeRange).intersection(plage)
+                if commun.duration.seconds > 0.05 {
+                    if audio == nil {
+                        audio = compo.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+                    }
+                    try audio?.insertTimeRange(commun, of: son, at: CMTimeAdd(curseur, CMTimeSubtract(commun.start, plage.start)))
+                }
+            }
+            curseur = CMTimeAdd(curseur, plage.duration)
+        }
+        guard curseur.seconds > 0 else { throw ErreurMontage.aucunClip }
+        do {
+            try await exporter(compo, reglage: AVAssetExportPresetPassthrough, rendu: nil, mixage: nil, vers: sortie, progression: progression)
+        } catch {
+            // Films de formats différents, après un changement de qualité par exemple.
+            try await assembler(fichiers, fondusAudio: false, vers: sortie, taille: taille, progression: progression)
+        }
+    }
+
     private static func assembler(_ fichiers: [URL], fondusAudio: Bool, vers sortie: URL,
                                   taille: CGSize, progression: @escaping Progression) async throws {
         let compo = AVMutableComposition()
@@ -174,16 +207,17 @@ enum Montage {
         return c
     }
 
-    private static func exporter(_ asset: AVAsset, rendu: AVVideoComposition, mixage: AVAudioMix?,
+    private static func exporter(_ asset: AVAsset, reglage: String = AVAssetExportPresetHEVCHighestQuality,
+                                 rendu: AVVideoComposition?, mixage: AVAudioMix?,
                                  vers sortie: URL, progression: @escaping Progression) async throws {
-        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetHEVCHighestQuality) else {
+        guard let session = AVAssetExportSession(asset: asset, presetName: reglage) else {
             throw ErreurMontage.export("format non pris en charge")
         }
         try? FileManager.default.removeItem(at: sortie)
         session.outputURL = sortie
         session.outputFileType = .mov
-        session.videoComposition = rendu
-        session.audioMix = mixage
+        if let rendu { session.videoComposition = rendu }
+        if let mixage { session.audioMix = mixage }
         session.shouldOptimizeForNetworkUse = true
 
         let suivi = Task {
