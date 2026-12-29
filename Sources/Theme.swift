@@ -8,39 +8,31 @@ enum Style {
     static let encre = Color(hexa: 0x1D1A1B)
     static let creme = Color(hexa: 0xF7ECD2)
     static let blanc = Color(hexa: 0xFFFAF0)
-    static let accent = Color(hexa: 0xC8382A)
+    static let accent = Color(hexa: 0xD8402F)
     static let moutarde = Color(hexa: 0xE4B23F)
-    static let sable = Color(hexa: 0xEFDDB6)
+    static let jaune = Color(hexa: 0xFFD23C)
+    static let fond = Color(hexa: 0xD78C42)
+    static let barre = Color(hexa: 0xE1A566)
+    static let vif = Color(hexa: 0xE2862F)
+    static let sable = Color(hexa: 0xEFE0BB)
     static let abricot = Color(hexa: 0xF8D9A6)
-    static let gris = Color(hexa: 0x6B6157)
+    static let gris = Color(hexa: 0x5B5148)
 
-    /// Du rouge (journée horrible) au bleu (journée magnifique).
-    private static let notes: [UInt32] = [0xAB2F2C, 0xCC5134, 0xDE7A38, 0xE6A040, 0xE3C04C,
-                                          0x8FB562, 0x79B786, 0x6FA9D8, 0x3F8CC0, 0x2F6FB0]
+    /// Dégradé du rouge (journée horrible) au bleu (journée parfaite).
+    private static let notes: [UInt32] = [0xD23A2C, 0xD04050, 0xC94B71, 0xBB5690, 0xA860AB,
+                                          0x9168C1, 0x786ECE, 0x5D72D2, 0x4376CC, 0x2F78BD]
     static func note(_ n: Int) -> Color { Color(hexa: notes[max(1, min(10, n)) - 1]) }
 
-    static func affiche(_ taille: CGFloat) -> Font { .custom("LuckiestGuy-Regular", size: taille) }
-    static func titre(_ taille: CGFloat) -> Font { .custom("Ranchers-Regular", size: taille) }
-    static func corps(_ taille: CGFloat) -> Font { .custom("JosefinSans-Thin", size: taille) }
+    /// Titre 2 : lettres étroites, toujours en capitales (voir `Sous`).
+    static func titre(_ taille: CGFloat) -> Font { .custom("LondrinaSolid-Black", size: taille) }
+    static func corps(_ taille: CGFloat) -> Font { .custom("ReemKufi", size: taille) }
 
     /// À appeler une fois, avant le premier affichage.
     static func preparer() {
-        for nom in ["LuckiestGuy", "Ranchers", "JosefinSans"] {
+        for nom in ["RammettoOne", "LondrinaSolid", "ReemKufi"] {
             guard let url = Dessins.url(nom, "ttf", dossier: "polices") else { continue }
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
         }
-        let encre = UIColor(Style.encre)
-        let barre = UINavigationBarAppearance()
-        barre.configureWithOpaqueBackground()
-        barre.backgroundColor = UIColor(Style.creme)
-        barre.shadowColor = .clear
-        barre.titleTextAttributes = [.font: UIFont(name: "Ranchers-Regular", size: 22) ?? .boldSystemFont(ofSize: 20),
-                                     .foregroundColor: encre]
-        barre.largeTitleTextAttributes = [.font: UIFont(name: "LuckiestGuy-Regular", size: 38) ?? .boldSystemFont(ofSize: 34),
-                                          .foregroundColor: UIColor(Style.accent)]
-        UINavigationBar.appearance().standardAppearance = barre
-        UINavigationBar.appearance().scrollEdgeAppearance = barre
-        UINavigationBar.appearance().compactAppearance = barre
     }
 }
 
@@ -75,36 +67,104 @@ struct Dessin: View {
 
 /// Papier vieilli, avec son grain.
 struct Papier: View {
+    var creme = false
     var body: some View {
-        Style.creme.overlay { Dessin(nom: "papier", type: "jpg").scaledToFill() }.clipped().ignoresSafeArea()
+        (creme ? Style.creme : Style.fond)
+            .overlay { Dessin(nom: creme ? "papier-creme" : "papier", type: "jpg").scaledToFill() }
+            .clipped().ignoresSafeArea()
     }
 }
 
-/// Lettrage épais avec contour et relief noirs.
+/// Titre 1 : lettrage découpé, lettres qui dansent et relief noir à gauche.
 struct TitreCartoon: View {
     let texte: String
     let taille: CGFloat
-    var couleur = Style.accent
+    var couleur = Style.creme
+    /// Filet clair autour des lettres, inutile quand elles sont déjà claires.
+    var filet = true
+
+    private struct Lettre { let trace: Path; let centre: CGFloat; let danse: CGFloat }
+
+    private var lettres: (liste: [Lettre], largeur: CGFloat) {
+        let police = CTFontCreateWithName("RammettoOne-Regular" as CFString, taille, nil)
+        var x: CGFloat = 0
+        var liste: [Lettre] = []
+        for (i, c) in texte.enumerated() {
+            let codes = Array(String(c).utf16)
+            let nombre = codes.count
+            var glyphes = [CGGlyph](repeating: 0, count: nombre)
+            CTFontGetGlyphsForCharacters(police, codes, &glyphes, nombre)
+            var avance = CGSize.zero
+            CTFontGetAdvancesForGlyphs(police, .horizontal, glyphes, &avance, 1)
+            let largeur = avance.width * 0.97
+            // Le tracé est centré sur zéro, la ligne de base en y = 0.
+            var pose = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: -avance.width / 2, ty: 0)
+            if let trace = CTFontCreatePathForGlyph(police, glyphes[0], &pose) {
+                liste.append(Lettre(trace: Path(trace), centre: x + largeur / 2, danse: CGFloat((i * 7 + 3) % 5 - 2)))
+            }
+            x += largeur
+        }
+        return (liste, x)
+    }
 
     var body: some View {
-        let contour = max(1.5, taille * 0.055)
-        let relief = taille * 0.13
-        Text(texte).font(Style.affiche(taille)).foregroundStyle(couleur)
-            .background {
-                ZStack {
-                    ForEach(0..<32, id: \.self) { i in
-                        let angle = Double(i % 8) * .pi / 4
-                        let r = relief * CGFloat(i / 8) / 3
-                        Text(texte).font(Style.affiche(taille)).foregroundStyle(Style.encre)
-                            .offset(x: contour * CGFloat(cos(angle)) - r * 0.6, y: contour * CGFloat(sin(angle)) + r)
+        let l = lettres
+        let s = taille
+        let contour = max(3, s * 0.09), relief = s * 0.17
+        let couches = max(3, Int(relief / 2))
+        Canvas { contexte, _ in
+            func dessiner(_ dx: CGFloat, _ dy: CGFloat, _ teinte: Color, _ trait: CGFloat) {
+                for lettre in l.liste {
+                    var c = contexte
+                    c.translateBy(x: s * 0.17 + lettre.centre + dx, y: s * 1.12 + lettre.danse * s * 0.012 + dy)
+                    c.rotate(by: .degrees(Double(lettre.danse) * 1.5))
+                    c.fill(lettre.trace, with: .color(teinte))
+                    if trait > 0 {
+                        c.stroke(lettre.trace, with: .color(teinte), style: StrokeStyle(lineWidth: trait, lineCap: .round, lineJoin: .round))
                     }
                 }
-                .accessibilityHidden(true)
             }
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.leading, relief * 0.6 + contour)
-            .padding(.bottom, relief)
+            for k in stride(from: couches, through: 0, by: -1) {
+                let part = CGFloat(k) / CGFloat(couches)
+                dessiner(-relief * 0.55 * part, relief * part, Style.encre, contour * 1.5)
+            }
+            if filet && couleur != Style.creme { dessiner(s * 0.012, -s * 0.012, Style.creme, s * 0.03) }
+            dessiner(-s * 0.012, s * 0.012, couleur, 0)
+        }
+        .frame(width: l.largeur + s * 0.34, height: s * 1.42)
+        // La place des accents est réservée dans le dessin, pas dans la mise en page.
+        .padding(.top, -s * 0.24)
+        .accessibilityElement()
+        .accessibilityLabel(texte)
+        .accessibilityAddTraits(.isStaticText)
+    }
+}
+
+/// Titre 2, en capitales.
+struct Sous: View {
+    let texte: String
+    let taille: CGFloat
+    init(_ texte: String, _ taille: CGFloat) { self.texte = texte; self.taille = taille }
+    var body: some View {
+        Text(texte.uppercased(with: Locale(identifier: "fr_FR"))).font(Style.titre(taille)).tracking(taille * 0.02)
+    }
+}
+
+/// En-tête des fenêtres : un titre et « Fermer ».
+struct EnTete: View {
+    let titre: String
+    var clair = false
+    let fermer: () -> Void
+    var body: some View {
+        HStack {
+            Sous(titre, 25).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 10)
+            Button(action: fermer) {
+                Sous("Fermer", 19).foregroundStyle(clair ? Style.accent : Style.blanc)
+                    .frame(minHeight: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 }
 
@@ -127,30 +187,53 @@ extension View {
 struct BoutonPrincipal: ButtonStyle {
     var discret = false
     func makeBody(configuration: Configuration) -> some View {
-        CorpsDeBouton(configuration: configuration, discret: discret)
+        CorpsDeBouton(configuration: configuration, texte: discret ? Style.encre : Style.blanc,
+                      fond: discret ? Style.blanc : Style.accent, bord: Style.encre)
     }
 }
 
 struct BoutonSecondaire: ButtonStyle {
+    /// Sur fond noir : bouton noir cerclé de crème.
+    var sombre = false
     func makeBody(configuration: Configuration) -> some View {
-        CorpsDeBouton(configuration: configuration, discret: true)
+        CorpsDeBouton(configuration: configuration, texte: sombre ? Style.creme : Style.encre,
+                      fond: sombre ? Style.encre : Style.blanc, bord: sombre ? Style.creme : Style.encre)
     }
 }
 
 private struct CorpsDeBouton: View {
     let configuration: ButtonStyleConfiguration
-    let discret: Bool
+    let texte: Color
+    let fond: Color
+    let bord: Color
     @Environment(\.isEnabled) private var actif
 
     var body: some View {
         configuration.label
             .font(Style.titre(21))
+            .textCase(.uppercase)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 6)
             .frame(maxWidth: .infinity, minHeight: 52)
-            .foregroundStyle(discret ? Style.encre : Style.blanc)
-            .background(discret ? Style.blanc : Style.accent, in: RoundedRectangle(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).stroke(Style.encre, lineWidth: 3.5) }
+            .foregroundStyle(texte)
+            .background(fond, in: RoundedRectangle(cornerRadius: 14))
+            .overlay { RoundedRectangle(cornerRadius: 14).stroke(bord, lineWidth: 3.5) }
             .contentShape(Rectangle())
             .opacity(!actif ? 0.45 : configuration.isPressed ? 0.75 : 1)
+    }
+}
+
+/// Deux réponses côte à côte. Toucher la réponse choisie l'efface : rien n'est obligatoire.
+struct OuiNon: View {
+    @Binding var reponse: Bool?
+    var body: some View {
+        HStack(spacing: 10) { choix("Non", false); choix("Oui", true) }
+    }
+    private func choix(_ nom: String, _ valeur: Bool) -> some View {
+        Button(nom) { reponse = reponse == valeur ? nil : valeur }
+            .buttonStyle(BoutonPrincipal(discret: reponse != valeur))
+            .accessibilityAddTraits(reponse == valeur ? .isSelected : [])
     }
 }
 
@@ -172,6 +255,12 @@ enum Occupation: String, CaseIterable {
         case .glace: return "Phopho mange une glace"
         case .echarpe: return "Phopho brandit une écharpe jaune et verte"
         }
+    }
+
+    /// L'écharpe ne sort que les jours de match de Nantes, et alors une fois sur deux.
+    static func tirage(match: Bool) -> [Occupation] {
+        let autres = allCases.filter { $0 != .echarpe }.shuffled()
+        return match ? autres.flatMap { [.echarpe, $0] } : autres
     }
 }
 
@@ -200,7 +289,7 @@ struct Phopho: View {
         .accessibilityAddTraits(.isButton)
         .task(id: tour) {
             while !Task.isCancelled {
-                if file.isEmpty { file = Occupation.allCases.shuffled() }
+                if file.isEmpty { file = Occupation.tirage(match: Matchs.partages.aujourdhui) }
                 let suivante = file.removeFirst()
                 let lues = await Self.charger(suivante)
                 guard !Task.isCancelled else { return }
@@ -213,7 +302,7 @@ struct Phopho: View {
         }
     }
 
-    private nonisolated static func charger(_ o: Occupation) async -> [UIImage] {
+    nonisolated static func charger(_ o: Occupation) async -> [UIImage] {
         (0..<50).compactMap { i -> UIImage? in
             guard let u = Dessins.url(String(format: "%@-%02d", o.rawValue, i), "png", dossier: "phopho"),
                   let image = UIImage(contentsOfFile: u.path) else { return nil }
@@ -252,11 +341,11 @@ struct Promenade: View {
             let e = t.width / 350
             for i in 0..<12 {
                 let r = CGRect(x: (9 + CGFloat(i) * 28) * e, y: 8.5 * e, width: 24 * e, height: 17 * e)
-                c.fill(Path(roundedRect: r, cornerRadius: 2 * e), with: .color(Style.gris))
+                c.fill(Path(roundedRect: r, cornerRadius: 2 * e), with: .color(Color(hexa: 0x6B6157)))
                 let part = min(1, max(0, avancement * 12 - Double(i)))
                 if part > 0 {
                     let plein = CGRect(x: r.minX, y: r.minY, width: r.width * CGFloat(part), height: r.height)
-                    c.fill(Path(roundedRect: plein, cornerRadius: 2 * e), with: .color(Color(hexa: 0xD8402F)))
+                    c.fill(Path(roundedRect: plein, cornerRadius: 2 * e), with: .color(Style.accent))
                 }
             }
             for i in 0..<30 {
@@ -287,7 +376,7 @@ struct Ouverture: View {
                 player.isMuted = true
                 player.replaceCurrentItem(with: AVPlayerItem(url: url))
                 player.play()
-                try? await Task.sleep(nanoseconds: 2_300_000_000)
+                try? await Task.sleep(nanoseconds: 2_200_000_000)
                 fin()
             }
             .onDisappear { player.pause() }

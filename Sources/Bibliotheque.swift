@@ -135,9 +135,9 @@ final class Bibliotheque: ObservableObject {
         }
     }
 
-    /// Laisse à l'écran en cours le temps de se fermer, sinon l'alerte ne s'affiche pas.
+    /// Laisse la transition se terminer, sinon l'alerte ne s'affiche pas.
     private func signaler(_ message: String) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.avertissement = message }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { self.avertissement = message }
     }
 
     // MARK: Vignettes

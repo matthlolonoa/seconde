@@ -10,18 +10,17 @@ enum Projet {
 
     /// Repères de notation, à réécrire librement.
     static let echelle: [Int: (titre: String, exemple: String)] = [
-        10: ("Journée parfaite", "Le FC Nantes a gagné, tout le monde est en bonne santé, une bonne nouvelle."),
-        9: ("Géniale", "Un moment dont je reparlerai longtemps."),
-        8: ("Très bonne", "De bons moments et l'esprit léger."),
-        7: ("Bonne", "Plus de plaisirs que de tracas."),
-        6: ("Plutôt bonne", "Rien de fou, mais agréable."),
-        5: ("Moyenne", "Elle aurait pu être meilleure, mais aussi pire."),
-        4: ("Bof", "De la fatigue ou une contrariété."),
-        3: ("Mauvaise", "Les tuiles se sont enchaînées."),
-        2: ("Très mauvaise", "Vivement demain."),
-        1: ("Horrible", "Le pire jour de ma vie.")
+        10: ("Journée parfaite", "Le FC Nantes a gagné, une bonne nouvelle"),
+        9: ("Géniale", "Un moment dont je reparlerai longtemps"),
+        8: ("Très bonne", "De bons moments et l'esprit léger"),
+        7: ("Bonne", "Plus de plaisirs que de tracas"),
+        6: ("Plutôt bonne", "Rien de fou, mais agréable"),
+        5: ("Moyenne", "Meilleure ou pire, au choix"),
+        4: ("Bof", "De la fatigue ou une contrariété"),
+        3: ("Mauvaise", "Les tuiles se sont enchaînées"),
+        2: ("Très mauvaise", "Vivement demain"),
+        1: ("Horrible", "Le pire jour de ma vie")
     ]
-    static let personnes = ["Seul", "En couple", "Famille", "Amis", "Collègues"]
 
     static let imagesParSeconde: Int32 = 25
     static let dureePrise = 3.0             // secondes filmées avant de choisir

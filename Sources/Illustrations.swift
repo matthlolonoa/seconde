@@ -6,6 +6,17 @@ enum TypeJournee: String, CaseIterable, Identifiable {
     case vacances = "Vacances", famille = "Famille", sortie = "Sortie"
     var id: String { rawValue }
 
+    var fond: Color {
+        switch self {
+        case .montage: return Style.moutarde
+        case .tournage: return Color(hexa: 0xCF6A45)
+        case .repos: return Color(hexa: 0x5B6FA3)
+        case .vacances: return Color(hexa: 0x6F9FD0)
+        case .famille: return Color(hexa: 0x93B868)
+        case .sortie: return Color(hexa: 0xA4639B)
+        }
+    }
+
     static func de(_ nom: String?) -> TypeJournee? { nom.flatMap { TypeJournee(rawValue: $0) } }
 }
 
@@ -18,23 +29,23 @@ struct ChoixType: View {
             ForEach(TypeJournee.allCases) { t in
                 let rang = choisies.firstIndex(of: t.rawValue)
                 Button { toucher(t.rawValue) } label: {
-                    VStack(spacing: 6) {
-                        Dessin(nom: "etiquette-\(t.rawValue)")
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 13).fill(t.fond)
+                            .frame(minHeight: 70, maxHeight: 100)
+                            .overlay { Dessin(nom: "dessin-\(t.rawValue)").scaledToFit().padding(9) }
                             .overlay {
-                                RoundedRectangle(cornerRadius: 12)
-                                    .stroke(rang == nil ? Style.encre : Style.accent, lineWidth: rang == nil ? 3 : 6)
+                                if rang != nil { RoundedRectangle(cornerRadius: 13).strokeBorder(Style.blanc, lineWidth: 7.5) }
+                                RoundedRectangle(cornerRadius: 13).stroke(Style.encre, lineWidth: 3.5)
                             }
                             .overlay(alignment: .topTrailing) {
-                                if let rang {
-                                    Text("\(rang + 1)").font(Style.affiche(15)).foregroundStyle(Style.blanc)
-                                        .frame(width: 26, height: 26).background(Style.accent, in: Circle())
+                                if let rang, choisies.count > 1 {
+                                    Text("\(rang + 1)").font(Style.titre(17)).foregroundStyle(Style.blanc)
+                                        .frame(width: 25, height: 25).background(Style.accent, in: Circle())
                                         .overlay { Circle().stroke(Style.encre, lineWidth: 2.5) }
-                                        .padding(5)
+                                        .offset(x: 6, y: -6)
                                 }
                             }
-                        Text(t.rawValue).font(Style.titre(19)).foregroundStyle(rang == nil ? Style.encre : Style.accent)
+                        Sous(t.rawValue, 19).foregroundStyle(rang == nil ? Style.encre : Style.blanc)
                     }
                 }
                 .buttonStyle(.plain)

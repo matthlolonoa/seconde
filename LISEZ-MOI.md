@@ -37,9 +37,9 @@ Si elle expire, relance l'installation avec **le même fichier et le même ident
 
 ## 4. À tester avant le 1er janvier
 
-- [ ] Réglages > Recevoir une notification de test, écran verrouillé, puis touche-la.
+- [ ] Réglages (tout en bas du calendrier) > Tester une notification, écran verrouillé, puis touche-la.
 - [ ] Filmer une prise, choisir la seconde, vérifier la copie dans Photos.
-- [ ] Filmer un deuxième jour, puis Films > Essais de décembre > Assembler.
+- [ ] Filmer un deuxième jour, puis Films > Essais > Assembler.
 - [ ] Toucher un jour vide passé et importer une vidéo.
 - [ ] Faire un bilan, chercher une chanson, puis ouvrir l'onglet Stats.
 - [ ] Choisir 4K ou 1080p, et ne plus y toucher.
@@ -50,8 +50,8 @@ Si elle expire, relance l'installation avec **le même fichier et le même ident
 - **Chaque mois, copie clips et bilans sur ton PC :** branche l'iPhone, puis iTunes > iPhone > Partage de fichiers > 365 Secondes > `Clips` et `Bilan`.
 - **iPhone perdu ou changé :** réinstalle l'appli, puis Réglages > Restaurer clips et bilans.
 - **Chanson du jour :** cherche un titre, ou colle un lien copié dans Spotify (Partager > Copier le lien).
-- **Vie privée :** tes bilans restent sur l'iPhone et dans ses sauvegardes. Seuls partent sur Internet ta recherche de chanson (Apple ou Spotify), ta position arrondie à 10 km environ pour la météo (Open-Meteo) et ta position pour trouver la ville (Apple).
+- **Vie privée :** tes bilans restent sur l'iPhone et dans ses sauvegardes. Seuls partent sur Internet ta recherche de chanson (Apple ou Spotify), ta position arrondie à 10 km environ pour la météo (Open-Meteo), la lecture du calendrier des matchs de Nantes (FotMob, sinon ESPN) et ta position pour trouver la ville (Apple).
 
 ## Modifier l'appli
 
-Les horaires, le délai du rappel, la durée de prise, la cadence, l'échelle de notes et les personnes sont en haut de `Sources/Planning.swift`. Chaque modification sur GitHub refabrique l'appli.
+Les horaires, le délai du rappel, la durée de prise, la cadence, et l'échelle de notes sont en haut de `Sources/Planning.swift`. Chaque modification sur GitHub refabrique l'appli.

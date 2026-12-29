@@ -25,6 +25,8 @@ struct Bilan: Codable, Equatable {
     var mot = ""
     var chanson: Chanson?
     var fait: Bool?
+    var sport: Bool?
+    var alcool: Bool?
     // Rempli tout seul
     var pas: Int?
     var metres: Double?
@@ -73,16 +75,6 @@ final class Carnet: ObservableObject {
         guard b != bilan(jour) else { return }
         bilans[jour] = b
         sauver()
-    }
-
-    // MARK: Personnes proposées
-
-    /// Tes propres ajouts restent proposés les jours suivants.
-    func personnesProposees() -> [String] {
-        completer(Projet.personnes, avec: bilans.values.flatMap(\.avec))
-    }
-    private func completer(_ base: [String], avec utilises: [String]) -> [String] {
-        base + Set(utilises).subtracting(base).sorted()
     }
 
     // MARK: Données automatiques
@@ -182,10 +174,11 @@ final class Carnet: ObservableObject {
             return "\"" + String(describing: v).replacingOccurrences(of: "\"", with: "\"\"") + "\""
         }
         func heure(_ m: Int?) -> String? { m.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) } }
-        var lignes = ["Date;Note;Étiquettes;Avec;Mot;Chanson;Artiste;Spotify;Pas;Mètres;Étages;Ville;Température;Météo;Notification;Prise"]
+        func ouiNon(_ v: Bool?) -> String? { v.map { $0 ? "oui" : "non" } }
+        var lignes = ["Date;Note;Étiquettes;Sport;Alcool;Mot;Chanson;Artiste;Spotify;Pas;Mètres;Étages;Ville;Température;Météo;Notification;Prise"]
         for (jour, b) in bilans.sorted(by: { $0.key < $1.key }) {
             let champs: [String] = [
-                jour, c(b.note), c(b.etiquettes.joined(separator: ", ")), c(b.avec.joined(separator: ", ")),
+                jour, c(b.note), c(b.etiquettes.joined(separator: ", ")), c(ouiNon(b.sport)), c(ouiNon(b.alcool)),
                 c(b.mot), c(b.chanson?.titre), c(b.chanson?.artiste), c(b.chanson?.spotify),
                 c(b.pas), c(b.metres.map { Int($0) }), c(b.etages), c(b.ville),
                 c(b.temperature.map { Int($0.rounded()) }), c(b.meteo), c(heure(b.minuteNotif)), c(heure(b.minutePrise))
@@ -200,6 +193,8 @@ final class Carnet: ObservableObject {
             var t = [Jour.texte(jour) + (b.note.map { " : \($0)/10" } ?? "")]
             if !b.etiquettes.isEmpty { t.append(b.etiquettes.joined(separator: ", ")) }
             if !b.avec.isEmpty { t.append("Avec : " + b.avec.joined(separator: ", ")) }
+            if b.sport == true { t.append("Sport") }
+            if b.alcool == true { t.append("Alcool") }
             if let s = b.chanson { t.append("Chanson : " + [s.titre, s.artiste].compactMap { $0 }.joined(separator: ", ")) }
             if !b.mot.isEmpty { t.append(b.mot) }
             return t.joined(separator: "\r\n")

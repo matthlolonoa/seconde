@@ -39,6 +39,33 @@ enum Musique {
     }
 }
 
+/// Pochettes gardées sur le téléphone : le calendrier s'affiche aussi sans réseau.
+enum Pochettes {
+    @MainActor private static var memoire: [String: UIImage] = [:]
+
+    @MainActor static func image(_ adresse: String?) async -> UIImage? {
+        guard let adresse else { return nil }
+        if let i = memoire[adresse] { return i }
+        guard let i = await lire(adresse) else { return nil }
+        memoire[adresse] = i
+        return i
+    }
+
+    private nonisolated static func lire(_ adresse: String) async -> UIImage? {
+        // Apple propose la même image en plus grand, à la même adresse.
+        guard let url = URL(string: adresse.replacingOccurrences(of: "100x100", with: "200x200")) else { return nil }
+        let dossier = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Pochettes", isDirectory: true)
+        let nom = Data(adresse.utf8).base64EncodedString().replacingOccurrences(of: "/", with: "_")
+        let fichier = dossier.appendingPathComponent("\(nom.suffix(180)).jpg")
+        if let i = UIImage(contentsOfFile: fichier.path) { return i }
+        guard let (d, _) = try? await URLSession.shared.data(from: url), let i = UIImage(data: d) else { return nil }
+        try? FileManager.default.createDirectory(at: dossier, withIntermediateDirectories: true)
+        try? d.write(to: fichier)
+        return i
+    }
+}
+
 struct ChoixChanson: View {
     @Binding var chanson: Chanson?
     @Environment(\.openURL) private var ouvrir
@@ -49,19 +76,25 @@ struct ChoixChanson: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let c = chanson {
-                ligne(c)
-                HStack(spacing: 20) {
-                    if let url = c.url { Button("Ouvrir dans Spotify") { ouvrir(url) } }
-                    Button("Retirer") { chanson = nil }
+                HStack(spacing: 10) {
+                    ligne(c)
+                    Button { chanson = nil } label: {
+                        Sous("Changer", 17).foregroundStyle(Style.accent).frame(minHeight: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .font(Style.titre(18))
-                .foregroundStyle(Style.accent)
-                .frame(minHeight: 44)
+                if let url = c.url {
+                    Button { ouvrir(url) } label: {
+                        Sous("Ouvrir dans Spotify", 17).foregroundStyle(Style.accent).frame(minHeight: 32).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             } else {
                 TextField("Titre, artiste ou lien Spotify", text: $texte)
                     .autocorrectionDisabled()
                     .submitLabel(.search)
-                    .champ()
+                    .font(Style.corps(17))
+                    .frame(minHeight: 32)
                 if let message { Text(message).font(Style.corps(15)).foregroundStyle(Style.gris) }
                 ForEach(Array(resultats.enumerated()), id: \.offset) { _, c in
                     Button {
@@ -81,10 +114,11 @@ struct ChoixChanson: View {
             AsyncImage(url: c.pochette.flatMap { URL(string: $0) }) { $0.resizable().scaledToFill() } placeholder: {
                 Style.sable.overlay { Image(systemName: "music.note").foregroundStyle(Style.gris) }
             }
-            .frame(width: 44, height: 44)
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .frame(width: 54, height: 54)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).stroke(Style.encre, lineWidth: 2.5) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(c.titre).font(Style.titre(18)).lineLimit(1)
+                Text(c.titre).font(Style.corps(17)).lineLimit(1)
                 if let a = c.artiste { Text(a).font(Style.corps(15)).foregroundStyle(Style.gris).lineLimit(1) }
             }
             Spacer(minLength: 0)
