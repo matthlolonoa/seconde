@@ -75,7 +75,7 @@ final class Atelier: ObservableObject {
     private func passer() async -> Bool {
         let biblio = Bibliotheque.partagee
         let taille = Qualite.actuelle.taille
-        for mois in biblio.moisAffiches {
+        for mois in biblio.tousLesMois {
             let clips = biblio.clips(mois), nom = Self.nom(mois)
             if clips.isEmpty {
                 retirer(nom)
@@ -138,6 +138,14 @@ struct Bobine: Identifiable {
     let clips: [URL]
     let note: Int
 
+    /// Chaque affiche montre Phopho dans l'humeur moyenne du mois.
+    @MainActor static func duMois(_ mois: Mois, _ biblio: Bibliotheque, _ carnet: Carnet) -> Bobine {
+        let notes = mois.jours.compactMap { carnet.bilan($0).note }
+        let moyenne = notes.isEmpty ? 6 : Int((Double(notes.reduce(0, +)) / Double(notes.count)).rounded())
+        return Bobine(id: Atelier.nom(mois), titre: mois == .essais ? "Essais" : mois.nom,
+                      clips: biblio.clips(mois), note: max(1, min(10, moyenne)))
+    }
+
     var duree: String {
         clips.count < 60 ? pluriel(clips.count, "seconde") : "\(clips.count / 60) min \(String(format: "%02d", clips.count % 60))"
     }
@@ -155,16 +163,8 @@ struct VueFilms: View {
         Bobine(id: Atelier.annee, titre: "Le film de l'année", clips: biblio.clipsDeLAnnee, note: 10)
     }
 
-    /// Chaque affiche montre Phopho dans l'humeur moyenne du mois.
-    private func bobine(_ mois: Mois) -> Bobine {
-        let notes = mois.jours.compactMap { carnet.bilan($0).note }
-        let moyenne = notes.isEmpty ? 6 : Int((Double(notes.reduce(0, +)) / Double(notes.count)).rounded())
-        return Bobine(id: Atelier.nom(mois), titre: mois.annee == Projet.annee ? mois.nom : "Essais",
-                      clips: biblio.clips(mois), note: max(1, min(10, moyenne)))
-    }
-
     var body: some View {
-        let bobines = biblio.moisAffiches.map { bobine($0) }
+        let bobines = biblio.moisAffiches.map { Bobine.duMois($0, biblio, carnet) }
         Page(onglet: .films) {
             VStack(alignment: .leading, spacing: 14) {
                 TitreCartoon(texte: "FILMS", taille: 48).padding(.bottom, 2)
@@ -252,7 +252,7 @@ private struct Affiche: View {
 }
 
 /// Regarder ou partager. Les films se mettent à jour tout seuls.
-private struct CommandesFilm: View {
+struct CommandesFilm: View {
     let bobine: Bobine
     @ObservedObject var atelier: Atelier
     let regarder: () -> Void
@@ -346,11 +346,18 @@ struct VueReglages: View {
     @State private var importer = false
     @State private var resultat: String?
     @State private var copie = false
+    @State private var essais = false
+    @AppStorage(Objectif.clePas) private var objectifPas = Objectif.pas
+    @AppStorage(Objectif.cleSeances) private var objectifSeances = Objectif.seances
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 15) {
                 EnTete(titre: "Réglages") { fermer() }
+                bloc("Mes objectifs") {
+                    reglage(entier(objectifPas), "pas par jour en moyenne", $objectifPas, 1_000...30_000, par: 500)
+                    reglage(pluriel(objectifSeances, "séance"), "de sport par semaine", $objectifSeances, 1...7, par: 1)
+                }
                 bloc("Image") {
                     HStack(spacing: 10) {
                         ForEach(Qualite.allCases) { q in
@@ -372,6 +379,11 @@ struct VueReglages: View {
                     }
                 }
                 donnees
+                if Projet.commence && aDesEssais {
+                    bloc("Année \(String(Mois.essais.annee))") {
+                        Button("Revoir mes essais") { essais = true }.buttonStyle(BoutonSecondaire())
+                    }
+                }
                 bloc("Sauvegarde") {
                     Button("Restaurer clips et bilans") { importer = true }.buttonStyle(BoutonSecondaire())
                     if let resultat { Text(resultat).font(Style.corps(16)) }
@@ -382,6 +394,7 @@ struct VueReglages: View {
         .foregroundStyle(Style.encre)
         .background(Papier())
         .task { await matchs.actualiser() }
+        .sheet(isPresented: $essais) { VueEssais() }
         .fileImporter(isPresented: $importer, allowedContentTypes: [.movie, .json], allowsMultipleSelection: true) { r in
             switch r {
             case .success(let urls): resultat = restaurer(urls)
@@ -390,10 +403,50 @@ struct VueReglages: View {
         }
     }
 
+    private var aDesEssais: Bool {
+        !biblio.clips(.essais).isEmpty || Mois.essais.jours.contains { carnet.bilan($0).fait == true }
+    }
+
+    private func reglage(_ valeur: String, _ unite: String, _ nombre: Binding<Int>,
+                         _ limites: ClosedRange<Int>, par pas: Int) -> some View {
+        HStack(spacing: 10) {
+            cran("minus", nombre.wrappedValue > limites.lowerBound) {
+                nombre.wrappedValue = max(limites.lowerBound, nombre.wrappedValue - pas)
+            }
+            VStack(spacing: 0) {
+                Sous(valeur, 26).foregroundStyle(Style.accent)
+                Text(unite).font(Style.corps(15)).foregroundStyle(Style.gris)
+            }
+            .frame(maxWidth: .infinity)
+            cran("plus", nombre.wrappedValue < limites.upperBound) {
+                nombre.wrappedValue = min(limites.upperBound, nombre.wrappedValue + pas)
+            }
+        }
+        .accessibilityElement()
+        .accessibilityLabel("\(valeur) \(unite)")
+        .accessibilityAdjustableAction { sens in
+            let delta = sens == .increment ? pas : -pas
+            nombre.wrappedValue = min(limites.upperBound, max(limites.lowerBound, nombre.wrappedValue + delta))
+        }
+    }
+
+    private func cran(_ signe: String, _ actif: Bool, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: signe).font(.system(size: 17, weight: .black))
+                .frame(width: 50, height: 48)
+                .background(Style.blanc, in: RoundedRectangle(cornerRadius: 12))
+                .overlay { RoundedRectangle(cornerRadius: 12).stroke(Style.encre, lineWidth: 3.5) }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!actif)
+        .opacity(actif ? 1 : 0.4)
+    }
+
     @ViewBuilder private var donnees: some View {
         let liens = carnet.bilans.sorted { $0.key < $1.key }.compactMap { $0.value.chanson?.spotify }
         let bilan = FileManager.default.fileExists(atPath: carnet.tableur.path)
-        let clips = biblio.moisAffiches.flatMap { biblio.clips($0) }
+        let clips = biblio.tousLesMois.flatMap { biblio.clips($0) }
         if bilan || !clips.isEmpty {
             bloc("Récupérer mes données") {
                 if bilan {

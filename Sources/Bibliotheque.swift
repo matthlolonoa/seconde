@@ -45,10 +45,9 @@ final class Bibliotheque: ObservableObject {
     var clipsDeLAnnee: [URL] { Mois.duProjet.flatMap { clips($0) } }
 
     /// Les 12 mois, plus décembre 2026 si des essais y ont été filmés.
-    var moisAffiches: [Mois] {
-        let essai = Mois(annee: Projet.annee - 1, mois: 12)
-        return (clips(essai).isEmpty ? [] : [essai]) + Mois.duProjet
-    }
+    var tousLesMois: [Mois] { (clips(.essais).isEmpty ? [] : [.essais]) + Mois.duProjet }
+    /// À partir du 1er janvier, les essais ne se voient plus que depuis les réglages.
+    var moisAffiches: [Mois] { Projet.commence ? Mois.duProjet : tousLesMois }
 
     // MARK: Ajouter, supprimer
 

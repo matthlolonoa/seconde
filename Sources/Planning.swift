@@ -3,6 +3,8 @@ import Foundation
 /// Réglages du projet : tout ce qui se modifie facilement est ici.
 enum Projet {
     static let annee = 2027
+    /// Vrai dès le 1er janvier : les essais de 2026 laissent la place à l'année.
+    static var commence: Bool { Jour.aujourdhui >= "\(annee)-01-01" }
     static let debutFenetre = 8 * 60 + 30   // 8 h 30
     static let finFenetre = 20 * 60         // 20 h 00
     static let delaiRappel = 60             // rappel 1 h après, si rien n'est filmé
@@ -24,6 +26,12 @@ enum Projet {
 
     static let imagesParSeconde: Int32 = 25
     static let dureePrise = 3.0             // secondes filmées avant de choisir
+}
+
+/// Objectifs personnels, modifiables dans les réglages.
+enum Objectif {
+    static let clePas = "objectifPas", cleSeances = "objectifSeances"
+    static let pas = 10_000, seances = 2
 }
 
 /// Un jour est représenté partout par une clé « 2027-01-31 », qui est aussi le nom du fichier.
@@ -63,6 +71,13 @@ enum Jour {
         return t.prefix(1).uppercased() + t.dropFirst()
     }
 
+    /// Du lundi au dimanche, la semaine qui contient ce jour.
+    static func semaine(_ cle: String) -> [String] {
+        guard let d = date(cle) else { return [] }
+        let depuisLundi = (calendrier.component(.weekday, from: d) + 5) % 7
+        return (0..<7).compactMap { calendrier.date(byAdding: .day, value: $0 - depuisLundi, to: d) }.map { self.cle($0) }
+    }
+
     static func extraire(de nom: String) -> String? {
         guard let r = nom.range(of: #"\d{4}-\d{2}-\d{2}"#, options: .regularExpression) else { return nil }
         let cle = String(nom[r])
@@ -95,5 +110,6 @@ struct Mois: Identifiable, Hashable {
 
     var jours: [String] { (1...nombreDeJours).map { Jour.cle(annee, mois, $0) } }
 
+    static let essais = Mois(annee: Projet.annee - 1, mois: 12)
     static let duProjet: [Mois] = (1...12).map { Mois(annee: Projet.annee, mois: $0) }
 }

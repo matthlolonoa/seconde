@@ -46,11 +46,11 @@ enum Rappels {
             let minute = tirages[cle] ?? Int.random(in: Projet.debutFenetre...Projet.finFenetre)
             tirages[cle] = minute
 
-            ajouter(id: ids[0], titre: "Phopho te filme !",
-                    texte: "Filme ta seconde du jour, là, maintenant.",
+            ajouter(id: ids[0], titre: "Il est l'heure de filmer !",
+                    texte: "Ta seconde du jour, là, maintenant.",
                     cle: cle, minute: minute, apres: maintenant)
-            ajouter(id: ids[1], titre: "Phopho t'attend",
-                    texte: "Il te reste la soirée pour ne pas laisser de trou.",
+            ajouter(id: ids[1], titre: "Phopho va être triste si tu filmes pas",
+                    texte: "N'oublie pas de filmer avant la fin de la journée.",
                     cle: cle, minute: minute + Projet.delaiRappel, apres: maintenant)
         }
 
@@ -82,8 +82,8 @@ enum Rappels {
 
     static func tester() {
         let contenu = UNMutableNotificationContent()
-        contenu.title = "C'est le moment !"
-        contenu.body = "Notification de test : touche-la pour ouvrir la caméra."
+        contenu.title = "Il est l'heure de filmer !"
+        contenu.body = "Ta seconde du jour, là, maintenant. (Essai)"
         contenu.sound = .default
         let quand = UNTimeIntervalNotificationTrigger(timeInterval: 5, repeats: false)
         UNUserNotificationCenter.current().add(

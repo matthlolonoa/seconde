@@ -5,6 +5,9 @@ struct VueStats: View {
     @EnvironmentObject private var carnet: Carnet
     @EnvironmentObject private var biblio: Bibliotheque
 
+    @AppStorage(Objectif.clePas) private var objectifPas = Objectif.pas
+    @AppStorage(Objectif.cleSeances) private var objectifSeances = Objectif.seances
+
     private struct Moyenne: Identifiable {
         let id: String
         let valeur: Double
@@ -13,8 +16,8 @@ struct VueStats: View {
 
     /// Les bilans de l'année ou, avant le 1er janvier, les essais.
     private var donnees: [String: Bilan] {
-        let annee = carnet.bilans.filter { $0.key.hasPrefix("\(Projet.annee)-") }
-        return annee.isEmpty ? carnet.bilans.filter { $0.value.fait == true } : annee
+        Projet.commence ? carnet.bilans.filter { $0.key.hasPrefix("\(Projet.annee)-") }
+            : carnet.bilans.filter { $0.value.fait == true }
     }
 
     var body: some View {
@@ -33,8 +36,10 @@ struct VueStats: View {
                     noteMoyenne(notes)
                 }
                 moyenneDesPas(d)
+                pasRestants
                 travailEtRepos(d)
                 sport(d)
+                seancesRestantes
                 alcool(d)
                 if !notes.isEmpty { bloc("Mes journées, de 1 à 10") { repartition(notes) } }
                 bloc("L'année en couleurs") { anneeEnCouleurs(d) }
@@ -69,70 +74,71 @@ struct VueStats: View {
         .carte()
     }
 
-    /// Aujourd'hui en direct, et la moyenne des jours terminés.
+    /// Moyenne des jours terminés ; le tout premier jour, les pas en cours.
     @ViewBuilder private func moyenneDesPas(_ d: [String: Bilan]) -> some View {
         let pas = d.filter { $0.key < Jour.aujourdhui }.compactMap { $0.value.pas }.filter { $0 > 0 }
-        let duJour = carnet.bilan(Jour.aujourdhui).pas
-        if !pas.isEmpty || duJour != nil {
-            HStack(alignment: .top, spacing: 8) {
-                chiffre("Pas aujourd'hui", entier(duJour ?? 0), Style.accent)
-                Spacer(minLength: 0)
-                if !pas.isEmpty { chiffre("Par jour", entier(pas.reduce(0, +) / pas.count), Style.moutarde) }
+        VStack(alignment: .leading, spacing: 7) {
+            Sous("Mes pas par jour", 22)
+            TitreCartoon(texte: entier(pas.isEmpty ? pasDuJour : pas.reduce(0, +) / pas.count), taille: 44, couleur: Style.moutarde)
+            Text(pas.isEmpty ? "aujourd'hui, la moyenne arrive demain" : "en moyenne depuis le début").font(Style.corps(16))
+        }
+        .carte(Style.abricot)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var pasDuJour: Int { carnet.bilan(Jour.aujourdhui).pas ?? 0 }
+
+    /// Ce qu'il reste à marcher aujourd'hui, en direct.
+    private var pasRestants: some View {
+        let reste = objectifPas - pasDuJour
+        return VStack(alignment: .leading, spacing: 7) {
+            Sous("Objectif : \(entier(objectifPas)) pas", 22).lineLimit(1).minimumScaleFactor(0.7)
+            if reste > 0 {
+                TitreCartoon(texte: entier(reste), taille: 44, couleur: Style.accent)
+                Text("pas à faire aujourd'hui pour rester dans les clous").font(Style.corps(16))
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Sous("Objectif atteint !", 32).foregroundStyle(Style.accent).lineLimit(1).minimumScaleFactor(0.7)
+                Text("\(entier(pasDuJour)) pas aujourd'hui").font(Style.corps(16))
             }
-            .carte(Style.abricot)
+            HStack(spacing: 9) {
+                barre(Double(pasDuJour) / Double(max(1, objectifPas)), Style.accent, 26)
+                Dessin(nom: "dessin-objectif").frame(width: 48, height: 48)
+            }
         }
+        .carte()
+        .accessibilityElement(children: .combine)
     }
 
-    private func chiffre(_ titre: String, _ valeur: String, _ couleur: Color) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Sous(titre, 21).lineLimit(1).minimumScaleFactor(0.7)
-            TitreCartoon(texte: valeur, taille: 32, couleur: couleur)
-        }
-    }
-
-    /// Un jour avec du montage ou du tournage est travaillé, même s'il a aussi une étiquette de repos.
+    /// Un jour avec du montage, du tournage ou du travail est travaillé, même s'il a aussi une étiquette de repos.
     private func travailEtRepos(_ d: [String: Bilan]) -> some View {
-        let travail: [TypeJournee] = [.montage, .tournage], chill: [TypeJournee] = [.repos, .vacances, .famille, .sortie]
         func avec(_ b: Bilan, _ types: [TypeJournee]) -> Bool { types.contains { b.etiquettes.contains($0.rawValue) } }
-        let travailles = d.values.filter { avec($0, travail) }
-        let libres = d.values.filter { avec($0, chill) && !avec($0, travail) }
-        func compte(_ t: TypeJournee, _ jours: [Bilan]) -> Int { jours.filter { avec($0, [t]) }.count }
+        let travailles = d.values.filter { avec($0, TypeJournee.travailles) }
+        let libres = d.values.filter { avec($0, TypeJournee.chill) && !avec($0, TypeJournee.travailles) }
         return HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                Sous("Jours travaillés", 21)
-                TitreCartoon(texte: "\(travailles.count)", taille: 42, couleur: Style.accent)
-                ForEach(travail) { t in
-                    HStack(spacing: 9) {
-                        vignette(t, 38)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text("\(compte(t, travailles))").font(Style.titre(25))
-                            Text(t.rawValue.lowercased()).font(Style.corps(14))
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .carte()
-            VStack(alignment: .leading, spacing: 10) {
-                Sous("Jours chill", 21)
-                TitreCartoon(texte: "\(libres.count)", taille: 42, couleur: TypeJournee.repos.fond)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 2), alignment: .leading, spacing: 10) {
-                    ForEach(chill) { t in
-                        HStack(spacing: 6) {
-                            vignette(t, 32)
-                            Text("\(compte(t, libres))").font(Style.titre(20)).lineLimit(1).minimumScaleFactor(0.6)
-                            Spacer(minLength: 0)
-                        }
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(t.rawValue) : \(compte(t, libres))")
-                    }
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .top)
-            .carte()
+            jours("Jours\ntravaillés", travailles, TypeJournee.travailles, Style.accent)
+            jours("Jours\nchill", libres, TypeJournee.chill, TypeJournee.repos.fond)
         }
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func jours(_ titre: String, _ bilans: [Bilan], _ types: [TypeJournee], _ couleur: Color) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Sous(titre, 21).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            TitreCartoon(texte: "\(bilans.count)", taille: 42, couleur: couleur)
+            ForEach(types) { t in
+                HStack(spacing: 9) {
+                    vignette(t, 36)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("\(bilans.filter { $0.etiquettes.contains(t.rawValue) }.count)").font(Style.titre(23))
+                        Text(t.rawValue.lowercased()).font(Style.corps(14)).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .carte()
     }
 
     private func vignette(_ t: TypeJournee, _ cote: CGFloat) -> some View {
@@ -146,36 +152,65 @@ struct VueStats: View {
         let avec = reponses.values.filter { $0.sport == true }.count
         if let premier = reponses.keys.min(), let debut = Jour.date(premier), let fin = Jour.date(Jour.aujourdhui) {
             let ecoules = (Jour.calendrier.dateComponents([.day], from: debut, to: fin).day ?? 0) + 1
+            // Moins d'une semaine de recul : on ne gonfle pas le rythme.
             let rythme = Double(avec) / max(1, Double(ecoules) / 7)
-            jauge("Sport : \(dec(rythme)) \(rythme >= 2 ? "séances" : "séance") par semaine", "sport",
-                  avec, reponses.count - avec, Color(hexa: 0x5F8FC0), Color(hexa: 0xD9D0BD))
+            jauge("Sport", Double(avec) / Double(reponses.count), Color(hexa: 0x5F8FC0),
+                  pluriel(avec, "séance"), "\(dec(rythme)) par semaine")
         }
+    }
+
+    /// Du lundi au dimanche, y compris les derniers jours de décembre pour la première semaine.
+    private var seancesRestantes: some View {
+        let faites = Jour.semaine(Jour.aujourdhui).filter { carnet.bilan($0).sport == true }.count
+        let reste = objectifSeances - faites
+        let cote: CGFloat = objectifSeances <= 4 ? 56 : 28
+        let dernierJour = Jour.semaine(Jour.aujourdhui).last == Jour.aujourdhui
+        return VStack(spacing: 9) {
+            Sous("Objectif : \(pluriel(objectifSeances, "séance"))", 22)
+            HStack(spacing: objectifSeances <= 4 ? 10 : 5) {
+                ForEach(0..<objectifSeances, id: \.self) { i in
+                    Dessin(nom: i < faites ? "dessin-sport" : "dessin-sans-sport").frame(width: cote, height: cote).padding(4)
+                        .background(Color(hexa: i < faites ? 0xF0B45A : 0xD9D0BD), in: RoundedRectangle(cornerRadius: 12))
+                        .overlay { RoundedRectangle(cornerRadius: 12).stroke(Style.encre, lineWidth: 3) }
+                }
+            }
+            .accessibilityHidden(true)
+            VStack(spacing: 1) {
+                Sous(reste > 0 ? "Encore \(pluriel(reste, "séance"))" : "Objectif atteint !", 23).foregroundStyle(Style.accent)
+                Text(reste > 0 ? (dernierJour ? "d'ici ce soir" : "d'ici dimanche soir") : "\(pluriel(faites, "séance")) cette semaine")
+                    .font(Style.corps(16))
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .carte(Style.abricot)
+        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder private func alcool(_ d: [String: Bilan]) -> some View {
         let avec = d.values.filter { $0.alcool == true }.count
         let sans = d.values.filter { $0.alcool == false }.count
         if avec + sans > 0 {
-            jauge("Alcool", "alcool", avec, sans, Color(hexa: 0xE0A02C), Color(hexa: 0x84BDDB))
+            jauge("Alcool", Double(avec) / Double(avec + sans), Color(hexa: 0xE0A02C),
+                  "\(pluriel(avec, "jour")) avec", "\(pluriel(sans, "jour")) sans")
         }
     }
 
-    private func jauge(_ titre: String, _ dessin: String, _ avec: Int, _ sans: Int, _ plein: Color, _ vide: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Sous(titre, 22).lineLimit(1).minimumScaleFactor(0.6)
-            HStack(spacing: 10) {
-                Dessin(nom: "dessin-\(dessin)").frame(width: 50, height: 50)
-                barre(Double(avec) / Double(max(1, avec + sans)), plein, 22, vide: vide)
-                Dessin(nom: "dessin-sans-\(dessin)").frame(width: 50, height: 50)
+    private func jauge(_ titre: String, _ part: Double, _ couleur: Color, _ gauche: String, _ droite: String) -> some View {
+        HStack(spacing: 14) {
+            Dessin(nom: "dessin-\(titre.lowercased())").frame(width: 60, height: 60)
+            VStack(alignment: .leading, spacing: 6) {
+                Sous(titre, 22)
+                barre(part, couleur, 26)
+                HStack {
+                    Text(gauche)
+                    Spacer(minLength: 6)
+                    Text(droite)
+                }
+                .font(Style.corps(15)).lineLimit(1).minimumScaleFactor(0.7)
             }
-            HStack {
-                Text("\(pluriel(avec, "jour")) avec")
-                Spacer()
-                Text("\(pluriel(sans, "jour")) sans")
-            }
-            .font(Style.corps(15))
         }
         .carte()
+        .accessibilityElement(children: .combine)
     }
 
     private func barre(_ part: Double, _ couleur: Color, _ hauteur: CGFloat, vide: Color = Style.sable) -> some View {
@@ -355,8 +390,7 @@ struct Record {
         if let m = d.max(by: { ($0.value.pas ?? 0) < ($1.value.pas ?? 0) }), let pas = m.value.pas, pas > 0 {
             t.append(Record(titre: "Record de pas en une journée", valeur: entier(pas), detail: long(m.key), dessin: "record-pas"))
         }
-        let annee = filmes.filter { $0.hasPrefix("\(Projet.annee)-") }
-        if let s = plusLongueSerie(annee.isEmpty ? filmes : annee) {
+        if let s = plusLongueSerie(Projet.commence ? filmes.filter { $0.hasPrefix("\(Projet.annee)-") } : filmes) {
             t.append(Record(titre: "Jours filmés d'affilée", valeur: pluriel(s.jours, "jour"), detail: plage(s.debut, s.fin),
                             dessin: "dessin-Tournage"))
         }
@@ -404,7 +438,7 @@ struct Record {
         }
         let km = Int(d.values.compactMap(\.metres).reduce(0, +) / 1000)
         if km > 0 {
-            t.append(Record(titre: "Distance à pied", valeur: "\(entier(km)) km", detail: "depuis le début", dessin: "record-route"))
+            t.append(Record(titre: "Distance à pied", valeur: "\(entier(km)) km", detail: Projet.commence ? "depuis le 1er janvier" : "depuis le début", dessin: "record-route"))
         }
         return t
     }

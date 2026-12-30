@@ -35,7 +35,7 @@ enum Affichage: String, CaseIterable, Identifiable {
         switch self {
         case .videos: return Color(hexa: 0x8FB7CF)
         case .humeur: return Style.note(9)
-        case .journee: return Color(hexa: 0xCF6A45)
+        case .journee: return TypeJournee.tournage.fond
         case .musique: return Style.moutarde
         case .sport: return Color(hexa: 0xF0B45A)
         case .alcool: return Color(hexa: 0xE9B7A0)
@@ -47,7 +47,7 @@ enum Affichage: String, CaseIterable, Identifiable {
         switch self {
         case .videos, .musique: return nil
         case .humeur: return b.note.map { "cellule-humeur-\(max(1, min(10, $0)))" }
-        case .journee: return TypeJournee.de(b.etiquettes.first).map { "cellule-\($0.rawValue)" }
+        case .journee: return TypeJournee.premiere(b.etiquettes).map { "cellule-\($0.rawValue)" }
         case .sport: return b.sport.map { $0 ? "cellule-sport" : "cellule-sans-sport" }
         case .alcool: return b.alcool.map { $0 ? "cellule-alcool" : "cellule-sans-alcool" }
         }
@@ -71,7 +71,7 @@ struct VueAnnee: View {
                 }
                 .accessibilityElement(children: .combine)
                 Promenade(avancement: avancement)
-                if Jour.aujourdhui < "\(Projet.annee)-01-01" {
+                if !Projet.commence {
                     Text("L'année commence le 1er janvier. D'ici là, tes prises servent d'essai.")
                         .font(Style.corps(16))
                 }
@@ -108,19 +108,7 @@ struct VueAnnee: View {
         HStack(alignment: .center) {
             TitreCartoon(texte: String(Projet.annee), taille: 42, couleur: Style.jaune)
             Spacer()
-            Button { filtres = true } label: {
-                HStack(spacing: 9) {
-                    Dessin(nom: "entonnoir").frame(width: 25, height: 25)
-                    Sous(affichage.nom, 21)
-                }
-                .padding(.horizontal, 13)
-                .frame(minHeight: 46)
-                .background(Style.blanc, in: RoundedRectangle(cornerRadius: 13))
-                .overlay { RoundedRectangle(cornerRadius: 13).stroke(Style.encre, lineWidth: 3.5) }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Filtre : \(affichage.nom)")
+            BoutonFiltre { filtres = true }
         }
     }
 
@@ -128,6 +116,77 @@ struct VueAnnee: View {
     private var avancement: Double {
         let jours = Mois.duProjet.flatMap(\.jours)
         return Double(jours.filter { $0 <= Jour.aujourdhui }.count) / Double(jours.count)
+    }
+}
+
+struct BoutonFiltre: View {
+    let action: () -> Void
+    @AppStorage(Affichage.cle) private var affichage = Affichage.videos
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 9) {
+                Dessin(nom: "entonnoir").frame(width: 25, height: 25)
+                Sous(affichage.nom, 21)
+            }
+            .padding(.horizontal, 13)
+            .frame(minHeight: 46)
+            .background(Style.blanc, in: RoundedRectangle(cornerRadius: 13))
+            .overlay { RoundedRectangle(cornerRadius: 13).stroke(Style.encre, lineWidth: 3.5) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Filtre : \(affichage.nom)")
+    }
+}
+
+/// Décembre 2026, rangé dans les réglages dès le 1er janvier.
+struct VueEssais: View {
+    @EnvironmentObject private var biblio: Bibliotheque
+    @EnvironmentObject private var carnet: Carnet
+    @Environment(\.dismiss) private var fermer
+    @ObservedObject private var atelier = Atelier.partage
+    @AppStorage(Affichage.cle) private var affichage = Affichage.videos
+    @State private var choisi: JourChoisi?
+    @State private var filtres = false
+    @State private var lecture: FilmChoisi?
+
+    var body: some View {
+        let film = Bobine.duMois(.essais, biblio, carnet)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                EnTete(titre: "Mes essais") { fermer() }
+                HStack {
+                    TitreCartoon(texte: String(Mois.essais.annee), taille: 42, couleur: Style.jaune)
+                    Spacer()
+                    BoutonFiltre { filtres = true }
+                }
+                GrilleMois(mois: .essais) { choisi = JourChoisi(id: $0) }
+                if !film.clips.isEmpty {
+                    VStack(alignment: .leading, spacing: 13) {
+                        HStack(spacing: 14) {
+                            Dessin(nom: "humeur-\(film.note)").scaledToFit().frame(width: 84, height: 92).padding(4)
+                                .background(Style.note(film.note), in: RoundedRectangle(cornerRadius: 12))
+                                .overlay { RoundedRectangle(cornerRadius: 12).stroke(Style.encre, lineWidth: 3) }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Sous("Le film des essais", 24)
+                                Text(film.duree).font(Style.corps(17))
+                            }
+                        }
+                        CommandesFilm(bobine: film, atelier: atelier) { lecture = FilmChoisi(url: atelier.url(film.id)) }
+                    }
+                    .carte()
+                }
+            }
+            .padding(20)
+        }
+        .foregroundStyle(Style.encre)
+        .background(Papier())
+        .sheet(item: $choisi) { VueJour(jour: $0.id) }
+        .sheet(isPresented: $filtres) {
+            PanneauFiltres(affichage: $affichage).presentationDetents([.height(390)]).presentationCornerRadius(26)
+        }
+        .fullScreenCover(item: $lecture) { VueFilm(url: $0.url) }
     }
 }
 
@@ -193,7 +252,7 @@ struct GrilleMois: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Sous(mois.nom, 28)
-                if mois.annee != Projet.annee { Text("essais").font(Style.corps(16)) }
+                if mois == .essais && !Projet.commence { Text("essais").font(Style.corps(16)) }
                 Spacer()
                 Sous(compte, 20)
             }
