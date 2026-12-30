@@ -168,9 +168,7 @@ struct VueFilms: View {
         Page(onglet: .films) {
             VStack(alignment: .leading, spacing: 14) {
                 TitreCartoon(texte: "FILMS", taille: 48).padding(.bottom, 2)
-                cinema
-                CommandesFilm(bobine: annee, atelier: atelier) { lecture = FilmChoisi(url: atelier.url(annee.id)) }
-                Sous("Les courts métrages", 28).padding(.top, 8)
+                Sous("Les courts métrages", 28)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 13), count: 2), spacing: 13) {
                     ForEach(bobines) { b in
                         Button { ouverte = JourChoisi(id: b.id) } label: { Affiche(bobine: b) }
@@ -178,6 +176,8 @@ struct VueFilms: View {
                             .disabled(b.clips.isEmpty)
                     }
                 }
+                cinema.padding(.top, 16)
+                CommandesFilm(bobine: annee, atelier: atelier) { lecture = FilmChoisi(url: atelier.url(annee.id)) }
             }
         }
         .onChange(of: navigation.fermetures) { _, _ in
@@ -258,9 +258,7 @@ struct CommandesFilm: View {
     let regarder: () -> Void
 
     var body: some View {
-        if bobine.clips.isEmpty {
-            Text("Filme ta première seconde pour lancer le film.").font(Style.corps(16)).carte()
-        } else {
+        if !bobine.clips.isEmpty {
             VStack(alignment: .leading, spacing: 9) {
                 if atelier.existe(bobine.id) {
                     HStack(spacing: 10) {

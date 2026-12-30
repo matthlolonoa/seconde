@@ -15,6 +15,8 @@ enum Style {
     static let barre = Color(hexa: 0xE1A566)
     static let vif = Color(hexa: 0xE2862F)
     static let sable = Color(hexa: 0xEFE0BB)
+    /// Orange très pâle, le fond de toutes les cases des stats.
+    static let peche = Color(hexa: 0xFCE3C0)
     static let abricot = Color(hexa: 0xF8D9A6)
     static let gris = Color(hexa: 0x5B5148)
 

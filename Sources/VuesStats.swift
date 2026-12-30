@@ -24,29 +24,30 @@ struct VueStats: View {
         let d = donnees
         let notes = d.values.compactMap(\.note)
         Page(onglet: .stats) {
-            VStack(alignment: .leading, spacing: 15) {
-                TitreCartoon(texte: "STATS", taille: 48).padding(.bottom, 4)
-                if notes.isEmpty {
-                    HStack(spacing: 14) {
-                        Dessin(nom: "humeur-6").scaledToFit().frame(height: 130)
-                        Text("Tes chiffres apparaîtront ici dès ton premier bilan noté.").font(Style.corps(17))
+            // Un groupe par sujet, séparés par un espace plus large.
+            VStack(alignment: .leading, spacing: 32) {
+                VStack(alignment: .leading, spacing: 15) {
+                    TitreCartoon(texte: "STATS", taille: 48).padding(.bottom, 4)
+                    if !notes.isEmpty {
+                        noteMoyenne(notes)
+                        bloc("Mes journées, de 1 à 10") { repartition(notes) }
                     }
-                    .carte()
-                } else {
-                    noteMoyenne(notes)
+                    bloc("L'année en couleurs") { anneeEnCouleurs(d) }
+                    classement("Note selon la journée", moyennes(d) { $0.etiquettes })
+                    classement("Note selon la météo", moyennes(d) { $0.meteo.map { [$0] } ?? [] })
                 }
-                moyenneDesPas(d)
-                pasRestants
                 travailEtRepos(d)
-                sport(d)
-                seancesRestantes
+                VStack(alignment: .leading, spacing: 15) {
+                    moyenneDesPas(d)
+                    pasRestants(d)
+                    pasParMois(d)
+                }
+                VStack(alignment: .leading, spacing: 15) {
+                    sport(d)
+                    seancesRestantes
+                }
                 alcool(d)
-                if !notes.isEmpty { bloc("Mes journées, de 1 à 10") { repartition(notes) } }
-                bloc("L'année en couleurs") { anneeEnCouleurs(d) }
-                pasParMois(d)
-                classement("Note selon la journée", moyennes(d) { $0.etiquettes })
-                classement("Note selon la météo", moyennes(d) { $0.meteo.map { [$0] } ?? [] })
-                records(d)
+                VStack(alignment: .leading, spacing: 15) { records(d) }
             }
         }
         // Tant que la page est ouverte, les pas du jour avancent.
@@ -71,42 +72,51 @@ struct VueStats: View {
                 Text("sur \(pluriel(notes.count, "jour"))").font(Style.corps(16))
             }
         }
-        .carte()
+        .carte(Style.peche)
     }
 
-    /// Moyenne des jours terminés ; le tout premier jour, les pas en cours.
-    @ViewBuilder private func moyenneDesPas(_ d: [String: Bilan]) -> some View {
-        let pas = d.filter { $0.key < Jour.aujourdhui }.compactMap { $0.value.pas }.filter { $0 > 0 }
-        VStack(alignment: .leading, spacing: 7) {
-            Sous("Mes pas par jour", 22)
-            TitreCartoon(texte: entier(pas.isEmpty ? pasDuJour : pas.reduce(0, +) / pas.count), taille: 44, couleur: Style.moutarde)
-            Text(pas.isEmpty ? "aujourd'hui, la moyenne arrive demain" : "en moyenne depuis le début").font(Style.corps(16))
-        }
-        .carte(Style.abricot)
-        .accessibilityElement(children: .combine)
+    /// Pas des jours terminés. Un jour sans relevé ne compte ni en bien ni en mal.
+    private func pasPasses(_ d: [String: Bilan]) -> [Int] {
+        d.filter { $0.key < Jour.aujourdhui }.compactMap { $0.value.pas }.filter { $0 > 0 }
     }
 
     private var pasDuJour: Int { carnet.bilan(Jour.aujourdhui).pas ?? 0 }
 
-    /// Ce qu'il reste à marcher aujourd'hui, en direct.
-    private var pasRestants: some View {
-        let reste = objectifPas - pasDuJour
+    /// Moyenne des jours terminés ; le tout premier jour, les pas en cours.
+    private func moyenneDesPas(_ d: [String: Bilan]) -> some View {
+        let pas = pasPasses(d)
+        return VStack(alignment: .leading, spacing: 7) {
+            Sous("Mes pas par jour", 22)
+            TitreCartoon(texte: entier(pas.isEmpty ? pasDuJour : pas.reduce(0, +) / pas.count), taille: 44, couleur: Style.moutarde)
+            Text(pas.isEmpty ? "aujourd'hui" : "en moyenne depuis le début").font(Style.corps(16))
+        }
+        .carte(Style.peche)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Ce qu'il reste à marcher aujourd'hui pour que la moyenne de l'année tienne l'objectif :
+    /// 12 000 pas hier laissent 8 000 pas à faire aujourd'hui.
+    private func pasRestants(_ d: [String: Bilan]) -> some View {
+        let passes = pasPasses(d)
+        let duJour = objectifPas * (passes.count + 1) - passes.reduce(0, +)
+        let reste = duJour - pasDuJour
         return VStack(alignment: .leading, spacing: 7) {
             Sous("Objectif : \(entier(objectifPas)) pas", 22).lineLimit(1).minimumScaleFactor(0.7)
             if reste > 0 {
                 TitreCartoon(texte: entier(reste), taille: 44, couleur: Style.accent)
-                Text("pas à faire aujourd'hui pour rester dans les clous").font(Style.corps(16))
+                Text("pas à faire aujourd'hui pour rester dans ton objectif annuel").font(Style.corps(16))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Sous("Objectif atteint !", 32).foregroundStyle(Style.accent).lineLimit(1).minimumScaleFactor(0.7)
-                Text("\(entier(pasDuJour)) pas aujourd'hui").font(Style.corps(16))
+                Text("\(entier(-reste)) pas d'avance sur ton objectif annuel").font(Style.corps(16))
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 9) {
-                barre(Double(pasDuJour) / Double(max(1, objectifPas)), Style.accent, 26)
+                barre(reste > 0 ? Double(pasDuJour) / Double(max(1, duJour)) : 1, Style.accent, 26)
                 Dessin(nom: "dessin-objectif").frame(width: 48, height: 48)
             }
         }
-        .carte()
+        .carte(Style.peche)
         .accessibilityElement(children: .combine)
     }
 
@@ -138,7 +148,7 @@ struct VueStats: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .carte()
+        .carte(Style.peche)
     }
 
     private func vignette(_ t: TypeJournee, _ cote: CGFloat) -> some View {
@@ -182,7 +192,7 @@ struct VueStats: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .carte(Style.abricot)
+        .carte(Style.peche)
         .accessibilityElement(children: .combine)
     }
 
@@ -209,7 +219,7 @@ struct VueStats: View {
                 .font(Style.corps(15)).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
-        .carte()
+        .carte(Style.peche)
         .accessibilityElement(children: .combine)
     }
 
@@ -290,7 +300,7 @@ struct VueStats: View {
                                   at: CGPoint(x: 5, y: (CGFloat(m) + 0.5) * haut))
                     for (j, jour) in mois.jours.enumerated() {
                         let r = CGRect(x: gauche + CGFloat(j) * pas, y: CGFloat(m) * haut, width: pas - 1.5, height: haut - 1.5)
-                        let teinte = d[jour]?.note.map { Style.note($0) } ?? Style.sable
+                        let teinte = d[jour]?.note.map { Style.note($0) } ?? Color(hexa: 0xEBC992)
                         contexte.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(teinte))
                     }
                 }
@@ -344,9 +354,9 @@ struct VueStats: View {
     @ViewBuilder private func records(_ d: [String: Bilan]) -> some View {
         let liste = Record.calculer(d, filmes: biblio.jours)
         if !liste.isEmpty {
-            TitreCartoon(texte: "RECORDS", taille: 44).padding(.top, 14)
+            TitreCartoon(texte: "RECORDS", taille: 44)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 2), spacing: 12) {
-                ForEach(Array(liste.enumerated()), id: \.offset) { i, r in
+                ForEach(Array(liste.enumerated()), id: \.offset) { _, r in
                     VStack(spacing: 3) {
                         Sous(r.titre, 18).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
                             .frame(minHeight: 42)
@@ -358,7 +368,7 @@ struct VueStats: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 172)
                     .padding(9)
-                    .background((i / 2 + i) % 2 == 0 ? Style.blanc : Style.abricot, in: RoundedRectangle(cornerRadius: 14))
+                    .background(Style.peche, in: RoundedRectangle(cornerRadius: 14))
                     .overlay { RoundedRectangle(cornerRadius: 14).stroke(Style.encre, lineWidth: 3.5) }
                     .accessibilityElement(children: .combine)
                 }
@@ -371,7 +381,7 @@ struct VueStats: View {
             Sous(titre, 22)
             contenu()
         }
-        .carte()
+        .carte(Style.peche)
     }
 }
 

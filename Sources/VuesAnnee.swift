@@ -71,13 +71,12 @@ struct VueAnnee: View {
                 }
                 .accessibilityElement(children: .combine)
                 Promenade(avancement: avancement)
-                if !Projet.commence {
-                    Text("L'année commence le 1er janvier. D'ici là, tes prises servent d'essai.")
-                        .font(Style.corps(16))
-                }
                 ForEach(biblio.moisAffiches) { mois in
                     VStack(alignment: .leading, spacing: 10) {
-                        if mois == biblio.moisAffiches.first { ligneAnnee }
+                        // L'année s'affiche avant son premier mois visible : 2026 avant décembre, 2027 avant janvier.
+                        if mois == biblio.moisAffiches.first || mois.mois == 1 {
+                            ligneAnnee(mois.annee, filtre: mois == biblio.moisAffiches.first)
+                        }
                         GrilleMois(mois: mois) { choisi = JourChoisi(id: $0) }
                     }
                 }
@@ -103,12 +102,11 @@ struct VueAnnee: View {
         .sheet(isPresented: $reglages) { VueReglages() }
     }
 
-    /// « 2027 » et le bouton de filtre, au-dessus du premier mois.
-    private var ligneAnnee: some View {
+    private func ligneAnnee(_ annee: Int, filtre: Bool) -> some View {
         HStack(alignment: .center) {
-            TitreCartoon(texte: String(Projet.annee), taille: 42, couleur: Style.jaune)
+            TitreCartoon(texte: String(annee), taille: 42, couleur: Style.jaune)
             Spacer()
-            BoutonFiltre { filtres = true }
+            if filtre { BoutonFiltre { filtres = true } }
         }
     }
 
@@ -252,7 +250,6 @@ struct GrilleMois: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
                 Sous(mois.nom, 28)
-                if mois == .essais && !Projet.commence { Text("essais").font(Style.corps(16)) }
                 Spacer()
                 Sous(compte, 20)
             }
